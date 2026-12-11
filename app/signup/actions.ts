@@ -1,17 +1,15 @@
 "use server";
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { describeSignUpError, validateSignUp, type SignUpFailure } from "@/lib/auth-errors";
-import { AUTH_CALLBACK_PATH, HOME_PATH } from "@/lib/auth-routes";
-import { getSiteUrl } from "@/lib/site-url";
+import { HOME_PATH } from "@/lib/auth-routes";
 import { getSupabasePublicEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
 /** What the form typed (never the password), and how the last try went. */
 export type SignUpState = {
-  status: "idle" | "error" | "check-email";
+  status: "idle" | "error";
   error: SignUpFailure | null;
   values: { name: string; area: string; email: string };
 };
@@ -19,9 +17,8 @@ export type SignUpState = {
 /**
  * Creates a merchant account. The shop name and area go in the user's
  * metadata, where the on_auth_user_created trigger reads them to make the
- * merchant row. With "Confirm email" off in Supabase the new merchant is
- * signed in at once and lands on the dashboard; with it on they get a link
- * that finishes at /auth/callback.
+ * merchant row. The new merchant is signed in at once and lands on the
+ * dashboard, which needs "Confirm email" off in Supabase (supabase/README.md).
  */
 export async function signUp(_prev: SignUpState, formData: FormData): Promise<SignUpState> {
   const values = {
@@ -47,7 +44,6 @@ export async function signUp(_prev: SignUpState, formData: FormData): Promise<Si
       password,
       options: {
         data: { name: values.name, ...(values.area ? { area: values.area } : {}) },
-        emailRedirectTo: `${await origin()}${AUTH_CALLBACK_PATH}`,
       },
     });
     if (error) {
@@ -62,19 +58,15 @@ export async function signUp(_prev: SignUpState, formData: FormData): Promise<Si
   }
 
   if (signedIn) redirect(HOME_PATH);
-  // Email confirmation is on. Supabase answers the same way for an email that
-  // already has an account, so the page doesn't say which it was.
-  return { status: "check-email", error: null, values };
-}
-
-/**
- * The origin the confirmation link should come back to: the one this form
- * was opened on (so a dev server on :3001 works), else the site URL.
- * Supabase only follows it if it's in Authentication → URL Configuration.
- */
-async function origin(): Promise<string> {
-  const h = await headers();
-  const fromRequest = h.get("origin");
-  if (fromRequest && /^https?:\/\/[^/]+$/.test(fromRequest)) return fromRequest;
-  return getSiteUrl() ?? "";
+  // No session means Supabase wants the email confirmed first, which this app
+  // doesn't do. The account may exist but can't sign in until it's confirmed.
+  console.error("[signup] no session after sign-up: turn Confirm email off in Supabase");
+  return {
+    status: "error",
+    error: {
+      field: "form",
+      message: "Sign-up isn't finished on this server: it's waiting on an email confirmation this demo doesn't send. Ask whoever runs the demo.",
+    },
+    values,
+  };
 }

@@ -96,8 +96,7 @@ The suite drives the sign-in page and its redirects, every customer screen and e
 | --- | --- | --- |
 | `/` | Public | Sends merchants to `/dashboard` (and so to `/login` when signed out) |
 | `/login` | Public | Merchant sign-in |
-| `/signup` | Public | A new merchant opens a shop (name, area, email, password) |
-| `/auth/callback` | Public | Where the sign-up confirmation email's link lands; signs the merchant in |
+| `/signup` | Public | A new merchant opens a shop (name, area, email, password) and is signed in at once (Supabase's Confirm email must be off) |
 | `/dashboard` | Signed-in merchant | Wallet, balance, QR code, latest payment and today's ledger, demo wallet |
 | `/dashboard/counter` | Signed-in merchant | Full-screen QR code for the counter |
 | `GET /api/balance` | Signed-in merchant | The saved wallet's test cNGN balance and the block it was read at |
@@ -177,7 +176,6 @@ app/
   page.tsx                 redirects to /dashboard
   login/                   sign-in page and server action
   signup/                  sign-up page and server action
-  auth/callback/           confirmation link → session
   dashboard/               merchant dashboard
     page.tsx, counter/     the two tabs
     actions.ts             saves the wallet address (server action)

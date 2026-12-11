@@ -16,7 +16,8 @@ describe("authRedirect", () => {
     expect(authRedirect(path, true)).toBe("/dashboard");
   });
 
-  it.each(["/signup", "/auth/callback"])("lets signed-out visitors open %s", (path) => {
+  it("lets signed-out visitors open /signup", () => {
+    const path = "/signup";
     expect(authRedirect(path, false)).toBeNull();
   });
 

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   startTransition,
   useActionState,
@@ -19,7 +18,6 @@ import {
   type SignUpFailure,
   type SignUpField,
 } from "@/lib/auth-errors";
-import { LOGIN_PATH } from "@/lib/auth-routes";
 
 import { signUp, type SignUpState } from "./actions";
 
@@ -45,14 +43,9 @@ export function SignUpForm() {
   const serverError = dismissed === state ? null : state.error;
 
   const formErrorRef = useRef<HTMLParagraphElement>(null);
-  const doneRef = useRef<HTMLHeadingElement>(null);
 
-  // A new server answer: put focus where the fix is, or on the next step.
+  // A new server answer: put focus where the fix is.
   useEffect(() => {
-    if (state.status === "check-email") {
-      doneRef.current?.focus();
-      return;
-    }
     const err = state.error;
     if (!err) return;
     if (err.field === "form") formErrorRef.current?.focus();
@@ -88,26 +81,6 @@ export function SignUpForm() {
     setValues((v) => ({ ...v, [field]: value }));
     setLocalError(null);
     setDismissed(state);
-  }
-
-  if (state.status === "check-email") {
-    return (
-      <div className="login__form">
-        <div className="login__intro">
-          <h1 className="login__title" tabIndex={-1} ref={doneRef}>
-            Check your email
-          </h1>
-          <p className="login__lede">
-            If <strong>{state.values.email}</strong> is new to xCEPT, a confirmation link is on its way. Open it in this
-            browser and your dashboard opens, ready to connect MetaMask.
-          </p>
-        </div>
-        <p className="helper">
-          Nothing after a few minutes? Check spam, or ask whoever runs the demo. Already have a shop?{" "}
-          <Link href={LOGIN_PATH}>Sign in</Link>
-        </p>
-      </div>
-    );
   }
 
   const field = (

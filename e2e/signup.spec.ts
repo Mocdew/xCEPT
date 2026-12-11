@@ -2,7 +2,7 @@ import { expect, expectDemoStrip, hydrated, test } from "./helpers";
 
 // Signed out, and nothing is ever submitted: every check here happens in the
 // browser, so no account is created in Supabase. The server side of sign-up
-// (metadata, confirmation on or off, Supabase's errors) is in app/signup/actions.test.ts.
+// (metadata, signing in at once, Supabase's errors) is in app/signup/actions.test.ts.
 
 test("the sign-up page", async ({ page }) => {
   const res = await page.goto("/signup");

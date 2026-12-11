@@ -18,7 +18,7 @@ It reads only, never prints a value and never sends anything. It checks:
 | --- | --- |
 | Environment | All 12 variables are filled and shaped right. `NEXT_PUBLIC_SITE_URL` is a public `https://` origin (a phone can't open `localhost`). |
 | Demo wallet | It holds test cNGN and tBNB. The line "N more ₦500 payments" is the smaller of what the cNGN covers and what the tBNB covers in gas. Below 6 is a warning, below 2 a failure. |
-| Supabase | It answers, both migrations are applied, and at least one merchant has a saved wallet. It lists every merchant, and warns while sign-ups are open: check the list for shops you don't recognise. |
+| Supabase | It answers, both migrations are applied, and at least one merchant has a saved wallet. Confirm email is off (otherwise `/signup` can't sign anyone in). It lists every merchant, and warns while sign-ups are open: check the list for shops you don't recognise. |
 | Upstash | It answers `PONG`. Without it, production `/api/pay` refuses every payment. |
 | The site | `NEXT_PUBLIC_SITE_URL/login` answers 200, so the QR code opens. |
 

@@ -5,9 +5,6 @@ const redirect = vi.fn((to: string) => {
 });
 vi.mock("next/navigation", () => ({ redirect: (to: string) => redirect(to) }));
 
-let origin: string | null = "http://localhost:3001";
-vi.mock("next/headers", () => ({ headers: async () => new Headers(origin ? { origin } : {}) }));
-
 let signUpResult: { data: { session: object | null; user: object | null }; error: unknown };
 const signUpCall = vi.fn(async (args: unknown) => (void args, signUpResult));
 vi.mock("@/lib/supabase/server", () => ({
@@ -28,19 +25,15 @@ const GOOD = { name: "  Mama T's Kitchen ", area: "Yaba, Lagos", email: "ade@sho
 describe("signUp", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    origin = "http://localhost:3001";
     signUpResult = { data: { session: null, user: { id: "u1" } }, error: null };
   });
 
-  it("puts the shop name and area in the metadata the trigger reads, and comes back to this origin", async () => {
+  it("puts the shop name and area in the metadata the trigger reads", async () => {
     await signUp(idle, form(GOOD));
     expect(signUpCall).toHaveBeenCalledWith({
       email: "ade@shop.ng",
       password: "correct horse",
-      options: {
-        data: { name: "Mama T's Kitchen", area: "Yaba, Lagos" },
-        emailRedirectTo: "http://localhost:3001/auth/callback",
-      },
+      options: { data: { name: "Mama T's Kitchen", area: "Yaba, Lagos" } },
     });
   });
 
@@ -50,19 +43,19 @@ describe("signUp", () => {
     expect((signUpCall.mock.calls[0][0] as { options: { data: object } }).options.data).not.toHaveProperty("area");
   });
 
-  it("with email confirmation off, signs the merchant in and opens the dashboard", async () => {
+  it("signs the new merchant in and opens the dashboard", async () => {
     signUpResult = { data: { session: { access_token: "t" }, user: { id: "u1" } }, error: null };
     await expect(signUp(idle, form(GOOD))).rejects.toThrow("REDIRECT /dashboard");
   });
 
-  it("with email confirmation on, says to check email and keeps what was typed (never the password)", async () => {
+  it("without a session (Confirm email on in Supabase), says sign-up isn't finished and keeps what was typed", async () => {
     const state = await signUp(idle, form(GOOD));
-    expect(state).toEqual({
-      status: "check-email",
-      error: null,
-      values: { name: "Mama T's Kitchen", area: "Yaba, Lagos", email: "ade@shop.ng" },
-    });
+    expect(state.status).toBe("error");
+    expect(state.error?.field).toBe("form");
+    expect(state.error?.message).toMatch(/isn't finished/);
+    expect(state.values).toEqual({ name: "Mama T's Kitchen", area: "Yaba, Lagos", email: "ade@shop.ng" });
     expect(JSON.stringify(state)).not.toContain("correct horse");
+    expect(redirect).not.toHaveBeenCalled();
   });
 
   it("checks the form before asking Supabase", async () => {
@@ -76,13 +69,5 @@ describe("signUp", () => {
     expect((await signUp(idle, form(GOOD))).error?.message).toMatch(/can't sign up on this demo/);
     signUpResult = { data: { session: null, user: null }, error: { code: "user_already_exists", status: 422, name: "AuthApiError" } };
     expect((await signUp(idle, form(GOOD))).error).toEqual({ field: "email", message: "That email already has a shop. Sign in instead." });
-  });
-
-  it("falls back to the site URL when the request has no usable origin", async () => {
-    origin = null;
-    await signUp(idle, form(GOOD));
-    expect((signUpCall.mock.calls[0][0] as { options: { emailRedirectTo: string } }).options.emailRedirectTo).toMatch(
-      /\/auth\/callback$/,
-    );
   });
 });

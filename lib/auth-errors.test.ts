@@ -77,7 +77,6 @@ describe("describeSignUpError", () => {
     ["weak_password", "password"],
     ["email_address_invalid", "email"],
     ["signup_disabled", "form"],
-    ["over_email_send_rate_limit", "form"],
   ])("%s → the %s field", (code, field) => {
     expect(describeSignUpError({ code, status: 422 }).field).toBe(field);
   });

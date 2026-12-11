@@ -17,7 +17,7 @@ export function describeSignInError(error: AuthErrorLike): SignInFailure {
     case "email_not_confirmed":
       return {
         field: "email",
-        message: "This email isn't confirmed yet. Use the link in the confirmation email, or ask whoever set up the demo to confirm it.",
+        message: "This email isn't confirmed yet. Ask whoever runs the demo to confirm it in Supabase.",
       };
     case "user_banned":
       return { field: "form", message: "This account is switched off. Ask whoever set up the demo." };
@@ -90,11 +90,6 @@ export function describeSignUpError(error: AuthErrorLike): SignUpFailure {
       return {
         field: "form",
         message: "New shops can't sign up on this demo right now. Ask whoever runs it for an account.",
-      };
-    case "over_email_send_rate_limit":
-      return {
-        field: "form",
-        message: "Too many confirmation emails went out just now. Wait a while, or ask whoever runs the demo to add you.",
       };
     case "over_request_rate_limit":
       return { field: "form", message: "Too many attempts. Wait a minute, then try again." };

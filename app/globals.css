@@ -541,15 +541,6 @@ strong {
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
 }
-/* After a confirmation link: what happened, and what to do next. */
-.login__notice {
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--panel);
-  font-size: var(--t-14);
-  color: var(--ink-2);
-}
 .claimline {
   font-size: var(--t-18);
   font-weight: 600;

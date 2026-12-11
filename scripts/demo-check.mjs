@@ -139,9 +139,9 @@ if (!envOk("NEXT_PUBLIC_SUPABASE_URL") || !envOk("SUPABASE_SECRET_KEY") || !envO
           ? "sign-ups are off (only you add merchants)"
           : "sign-ups are on: anyone can open a shop and be paid test cNGN by the demo wallet; check the merchant list above");
         if (!settings.disable_signup && typeof settings.mailer_autoconfirm === "boolean") {
-          report(settings.mailer_autoconfirm ? "ok" : "warn", settings.mailer_autoconfirm
+          report(settings.mailer_autoconfirm ? "ok" : "fail", settings.mailer_autoconfirm
             ? "Confirm email is off: new shops are signed in straight away"
-            : "Confirm email is on: outside testers get their link only if custom SMTP is set up (supabase/README.md); can't be checked from here");
+            : "Confirm email is on: /signup can't sign anyone in; turn it off (supabase/README.md)");
         }
       } else {
         report("warn", "couldn't read whether sign-ups are off; check Authentication → Sign In / Providers");

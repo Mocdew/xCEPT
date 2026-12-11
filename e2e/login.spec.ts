@@ -64,17 +64,6 @@ test("can be used from the keyboard alone", async ({ page }, info) => {
   expect(outline).not.toBe("none");
 });
 
-test("a confirmation link that couldn't sign in explains itself", async ({ page }) => {
-  // No code: the callback can't make a session, so it sends the visitor to sign in.
-  await page.goto("/auth/callback");
-  await expect(page).toHaveURL(/\/login\?confirm=failed$/);
-  await expect(page.getByRole("status").filter({ hasText: "Your email is confirmed" })).toBeVisible();
-
-  await page.goto("/auth/callback?error=access_denied&error_code=otp_expired");
-  await expect(page).toHaveURL(/\/login\?confirm=expired$/);
-  await expect(page.getByText("That confirmation link has run out.")).toBeVisible();
-});
-
 for (const path of ["/dashboard", "/dashboard/counter", "/"]) {
   test(`signed out, ${path} goes to /login`, async ({ page }) => {
     await page.goto(path);

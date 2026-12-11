@@ -2,8 +2,6 @@
 export const HOME_PATH = "/dashboard";
 export const LOGIN_PATH = "/login";
 export const SIGNUP_PATH = "/signup";
-/** Where the confirmation email's link lands (app/auth/callback/route.ts). */
-export const AUTH_CALLBACK_PATH = "/auth/callback";
 
 const PROTECTED_PREFIXES = [HOME_PATH];
 
