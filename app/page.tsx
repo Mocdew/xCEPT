@@ -1,15 +1,10 @@
-// Phase 1 placeholder: the brand mark, so a deploy can be checked. The demo
-// strip comes from the root layout.
+// The site's front door. Merchants land on their dashboard; anyone signed out
+// is sent on to /login by the dashboard's own guard (proxy.ts and lib/merchant.ts).
+// Customers never come here: their QR code opens /pay/{merchantId} directly.
 
-import { BrandMark } from "./ui/icons";
+import { redirect } from "next/navigation";
+import { HOME_PATH } from "@/lib/auth-routes";
 
 export default function Home() {
-  return (
-    <main style={{ flex: 1, display: "grid", placeItems: "center" }}>
-      <h1 className="brand brand--lg">
-        <BrandMark className="brand__mark" />
-        <span>xCEPT</span>
-      </h1>
-    </main>
-  );
+  redirect(HOME_PATH);
 }
