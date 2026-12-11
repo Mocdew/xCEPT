@@ -1,14 +1,12 @@
 import "server-only";
 
-import { isAuthRetryableFetchError } from "@supabase/supabase-js";
-import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { cache } from "react";
 
-import { LOGIN_PATH } from "@/lib/auth-routes";
-import { createClient } from "@/lib/supabase/server";
+import { getAdminClient } from "@/lib/supabase/admin";
 
-/** What the dashboard may show about the signed-in merchant. */
-export type SignedInMerchant = {
+/** What the dashboard may show about the demo shop. */
+export type DemoMerchant = {
   id: string;
   name: string;
   area: string | null;
@@ -16,34 +14,23 @@ export type SignedInMerchant = {
 };
 
 /**
- * Data access for the signed-in merchant's own row. Reads the session cookie,
- * so it's request-time: call it from a component behind <Suspense>.
+ * The shop the dashboard shows. There is no sign-in: the demo runs one shop,
+ * the oldest merchant row (Mama T's Kitchen), read with the secret key on the
+ * server. Request-time, so call it from a component behind <Suspense>.
  *
- * Redirects to /login when nobody is signed in (or the session is invalid). Returns null when the user is
- * signed in but has no merchant row (the migration ran after they signed up and
- * before its backfill, say). Throws on a database error.
- *
+ * Returns null when there's no merchant row at all. Throws on a database error.
  * Wrapped in React's cache(), so several components in one render share one read.
  */
-export const getSignedInMerchant = cache(loadSignedInMerchant);
+export const getDemoMerchant = cache(loadDemoMerchant);
 
-async function loadSignedInMerchant(): Promise<SignedInMerchant | null> {
-  const supabase = await createClient();
-
-  const { data: claims, error: claimsError } = await supabase.auth.getClaims();
-  // Supabase unreachable is not "signed out": show the error page (with retry)
-  // instead of bouncing a signed-in merchant to /login.
-  if (claimsError && isAuthRetryableFetchError(claimsError)) {
-    throw new Error("Could not reach Supabase auth");
-  }
-  const userId = claims?.claims?.sub;
-  if (!userId) redirect(LOGIN_PATH);
-
-  // RLS already limits this to the user's own row; the filter makes it explicit.
-  const { data, error } = await supabase
+async function loadDemoMerchant(): Promise<DemoMerchant | null> {
+  // Prerendering stops here: the shop (and its saved wallet) is read per request.
+  await connection();
+  const { data, error } = await getAdminClient()
     .from("merchants")
     .select("id, name, area, wallet_address")
-    .eq("owner", userId)
+    .order("created_at", { ascending: true })
+    .limit(1)
     .maybeSingle();
   if (error) throw new Error(`Could not load the merchant: ${error.code ?? "unknown"}`);
   if (!data) return null;

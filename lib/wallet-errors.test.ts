@@ -36,7 +36,7 @@ describe("connectErrorMessage", () => {
 });
 
 describe("saveErrorMessage", () => {
-  it.each(["invalid", "signed-out", "no-shop", "failed"] as const)("has a message for %s", (code) => {
+  it.each(["invalid", "locked", "no-shop", "failed"] as const)("has a message for %s", (code) => {
     const m = saveErrorMessage(code);
     expect(m.tone).toBe("error");
     expect(m.text.length).toBeGreaterThan(10);

@@ -37,6 +37,16 @@ const envReport = checkEnv(env);
 for (const r of envReport) report(r.level, `${r.name.padEnd(38)} ${r.note}`);
 const envOk = (name) => envReport.find((r) => r.name === name)?.level !== "fail";
 
+/** The Demo payer's public address, from its key (never printed). */
+function payerAddress() {
+  try {
+    const key = v("PAYER_PRIVATE_KEY").startsWith("0x") ? v("PAYER_PRIVATE_KEY") : `0x${v("PAYER_PRIVATE_KEY")}`;
+    return privateKeyToAccount(key).address;
+  } catch {
+    return null;
+  }
+}
+
 // ---------- 2. Demo wallet ----------
 console.log("\nDemo wallet on BNB Smart Chain Testnet");
 if (!envOk("PAYER_PRIVATE_KEY") || !isAddress(v("CNGN_TOKEN_ADDRESS"))) {
@@ -83,6 +93,8 @@ if (!envOk("PAYER_PRIVATE_KEY") || !isAddress(v("CNGN_TOKEN_ADDRESS"))) {
   }
 }
 
+let demoShop = null; // the oldest merchant: the one the dashboard shows
+
 // ---------- 3. Supabase ----------
 console.log("\nSupabase");
 const sbUrl = v("NEXT_PUBLIC_SUPABASE_URL");
@@ -95,7 +107,7 @@ if (!envOk("NEXT_PUBLIC_SUPABASE_URL") || !envOk("SUPABASE_SECRET_KEY") || !envO
   const anon = createClient(sbUrl, v("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"), opts);
   const missing = (e) => e && (e.code === "42P01" || e.code === "PGRST205" || e.code === "PGRST202" || /does not exist|Could not find/i.test(e.message));
   try {
-    const merchants = await admin.from("merchants").select("id, name, wallet_address");
+    const merchants = await admin.from("merchants").select("id, name, wallet_address").order("created_at");
     if (merchants.error) {
       report("fail", missing(merchants.error)
         ? "migration 1 (20261211120000_merchants_and_payments.sql) isn't applied: no merchants table"
@@ -122,30 +134,32 @@ if (!envOk("NEXT_PUBLIC_SUPABASE_URL") || !envOk("SUPABASE_SECRET_KEY") || !envO
           hasWalletColumn === null ? "migration 2 applied (pay-page lookup not checked: no merchants yet)" : "migration 2 applied (pay page, receipt, payer lock)");
       }
 
-      const withWallet = merchants.data.filter((m) => m.wallet_address);
-      report(withWallet.length ? "ok" : "fail",
-        `${merchants.data.length} merchant(s), ${withWallet.length} with a saved wallet${withWallet.length ? "" : ": sign in and Connect MetaMask"}`);
-      for (const m of merchants.data) console.log(`    ${m.id}  ${m.name}${m.wallet_address ? "" : "  (no wallet)"}`);
+      demoShop = merchants.data[0] ?? null;
+      if (!demoShop) {
+        report("fail", "no merchant row: the dashboard has no shop to show (see supabase/README.md)");
+      } else {
+        report(demoShop.wallet_address ? "ok" : "fail", demoShop.wallet_address
+          ? `the dashboard shows ${demoShop.name}, with a saved wallet`
+          : `the dashboard shows ${demoShop.name}, which has no wallet yet: open the dashboard and Connect MetaMask`);
+        console.log(`    ${demoShop.id}  ${demoShop.name}`);
+        const payer = envOk("PAYER_PRIVATE_KEY") ? payerAddress() : null;
+        if (payer && demoShop.wallet_address?.toLowerCase() === payer.toLowerCase()) {
+          report("fail", "the shop's wallet is the Demo payer itself: payments would go back to the same wallet and the balance would never rise. Clear wallet_address in Supabase and connect a different MetaMask account");
+        }
+        if (merchants.data.length > 1) report("warn", `${merchants.data.length - 1} other merchant(s) exist; only the oldest is shown`);
+      }
 
       const pending = await admin.from("payments").select("id", { count: "exact", head: true }).eq("status", "pending");
       if (!pending.error && pending.count) report("warn", `${pending.count} payment(s) still pending; demo:reset clears them`);
 
-      const settings = await fetch(`${sbUrl}/auth/v1/settings`, {
+      // The pay page and receipts use the publishable key; a wrong one is a 401 here.
+      const keyCheck = await fetch(`${sbUrl}/auth/v1/settings`, {
         headers: { apikey: v("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY") },
         signal: timeout(10_000),
-      }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-      if (settings && typeof settings.disable_signup === "boolean") {
-        report(settings.disable_signup ? "ok" : "warn", settings.disable_signup
-          ? "sign-ups are off (only you add merchants)"
-          : "sign-ups are on: anyone can open a shop and be paid test cNGN by the demo wallet; check the merchant list above");
-        if (!settings.disable_signup && typeof settings.mailer_autoconfirm === "boolean") {
-          report(settings.mailer_autoconfirm ? "ok" : "fail", settings.mailer_autoconfirm
-            ? "Confirm email is off: new shops are signed in straight away"
-            : "Confirm email is on: /signup can't sign anyone in; turn it off (supabase/README.md)");
-        }
-      } else {
-        report("warn", "couldn't read whether sign-ups are off; check Authentication → Sign In / Providers");
-      }
+      }).then((r) => r.status).catch(() => null);
+      report(keyCheck === 200 ? "ok" : "fail", keyCheck === 200
+        ? "the publishable key is accepted"
+        : `the publishable key was refused (${keyCheck ?? "no answer"}): copy it again from Project Settings → API Keys`);
     }
   } catch (err) {
     report("fail", `couldn't reach Supabase: ${short(err?.message)}`);
@@ -177,11 +191,29 @@ if (site.level === "fail") {
   report("skip", "skipped: not set");
 } else {
   const origin = v("NEXT_PUBLIC_SITE_URL").replace(/\/$/, "");
+  const get = (path) => fetch(`${origin}${path}`, { redirect: "manual", signal: timeout(15_000) });
+  const down = site.level === "warn" ? "warn" : "fail";
   try {
-    const res = await fetch(`${origin}/login`, { redirect: "manual", signal: timeout(15_000) });
-    report(res.status === 200 ? "ok" : "warn", `/login answered ${res.status}`);
+    const res = await get("/dashboard");
+    report(res.status === 200 ? "ok" : "fail", `/dashboard answered ${res.status}`);
+    // The live feed: reads the demo shop with the site's own secret key.
+    const feed = await get("/api/payments");
+    report(feed.status === 200 ? "ok" : "fail", feed.status === 200
+      ? "/api/payments answered: the site can read the demo shop"
+      : `/api/payments answered ${feed.status}: check SUPABASE_SECRET_KEY on the site, then redeploy`);
+    if (demoShop) {
+      // The page a customer's scan opens: uses the site's publishable key.
+      const pay = await get(`/pay/${demoShop.id}`);
+      const html = pay.status === 200 ? await pay.text() : "";
+      const broken = /Payments aren(?:'|&#x27;|&apos;)t working right now/.test(html);
+      report(pay.status === 200 && !broken ? "ok" : "fail", pay.status !== 200
+        ? `the pay page answered ${pay.status}`
+        : broken
+          ? "the pay page says payments aren't working: check NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY on the site, then redeploy"
+          : "the pay page for the demo shop loads");
+    }
   } catch (err) {
-    report(site.level === "warn" ? "warn" : "fail", `/login didn't answer: ${short(err?.cause?.code ?? err?.message)}`);
+    report(down, `the site didn't answer: ${short(err?.cause?.code ?? err?.message)}`);
   }
 }
 

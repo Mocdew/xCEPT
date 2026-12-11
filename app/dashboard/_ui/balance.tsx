@@ -10,7 +10,7 @@ import { CheckIcon, InfoIcon, WalletIcon } from "../../ui/icons";
 
 export type BalanceReading =
   | { status: "loading" }
-  | { status: "error"; signedOut?: boolean }
+  | { status: "error" }
   | { status: "ok"; figure: string; block: string; readAt: number };
 
 /**
@@ -111,14 +111,7 @@ export function BalanceView({
           )}
           {reading.status === "error" && (
             <p className="balance__prompt balance__prompt--quiet" role="status">
-              {reading.signedOut ? (
-                <>
-                  You&apos;ve been signed out, so xCEPT can&apos;t read your balance.{" "}
-                  <a href="/login">Sign in again</a>
-                </>
-              ) : (
-                "Couldn't read your balance from BSC Testnet just now. Trying again every few seconds."
-              )}
+              Couldn&apos;t read your balance from BSC Testnet just now. Trying again every few seconds.
             </p>
           )}
           {children}

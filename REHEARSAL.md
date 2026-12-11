@@ -12,7 +12,7 @@ What every version must make clear, in this order:
 
 - [ ] `npm run demo:check` passes (see [`RUNBOOK.md`](RUNBOOK.md)). At least 6 payments left in the demo wallet.
 - [ ] `npm run demo:reset -- --merchant <id> --yes`, so the ledger starts at "No payments yet".
-- [ ] The presenting laptop is signed in at `/dashboard`, MetaMask is connected on BSC Testnet, and the balance shows.
+- [ ] The presenting laptop has `/dashboard` open, MetaMask is connected on BSC Testnet, and the balance shows.
 - [ ] The test phone opens the QR code on mobile data, and the camera app recognises it.
 - [ ] The backup video is open in another window, and its BscScan link is in your notes.
 - [ ] Screen brightness up, notifications off, browser zoom at 100%, other tabs closed.
@@ -41,7 +41,7 @@ What not to say: "it's free", "it's instant settlement for real naira", "the cus
 
 **Setting.** A shop counter or a small table. One merchant (or two), your laptop and your phone. 5 minutes. Goal: they feel what it's like to get paid this way.
 
-**Set up.** The laptop shows the **Counter display** tab (large QR code, shop name) turned toward the merchant. Your phone is in your hand, camera ready. To show the merchant their own shop, open it beforehand at `/signup` (or let them do it with you: it takes a minute) and connect a MetaMask wallet they can see.
+**Set up.** The laptop shows the **Counter display** tab (large QR code, shop name) turned toward the merchant. Your phone is in your hand, camera ready. The demo runs one shop (Mama T's Kitchen); there's no sign-up to open another.
 
 1. **Open (30 s).** "This is a demo of taking a payment by QR code. Everything here is test money, it says so at the top. Let me pay you ₦500."
 2. **Scan (30 s).** Point your phone's camera at the counter display. Tap the link. *Say:* "No app. Just the camera."

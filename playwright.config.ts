@@ -46,7 +46,7 @@ export default defineConfig({
   ],
   webServer: {
     command: `npm run dev -- --port ${PORT}`,
-    url: `${baseURL}/login`,
+    url: `${baseURL}/dev/pay-preview`,
     reuseExistingServer: true,
     timeout: 120_000,
     stdout: "ignore",

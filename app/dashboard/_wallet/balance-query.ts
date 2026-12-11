@@ -24,7 +24,7 @@ export function balanceQuery(address: string) {
     queryKey: ["cngn-balance", address.toLowerCase()],
     queryFn: ({ signal }) => fetchBalance(signal),
     refetchInterval: BALANCE_REFRESH_MS,
-    // Signed out (401) or no wallet saved (409) won't fix themselves in a second.
-    retry: (failures, err) => !(err instanceof BalanceReadError && [401, 409].includes(err.status)) && failures < 1,
+    // No wallet saved (409) won't fix itself in a second.
+    retry: (failures, err) => !(err instanceof BalanceReadError && err.status === 409) && failures < 1,
   });
 }

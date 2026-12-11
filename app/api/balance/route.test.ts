@@ -1,18 +1,12 @@
-import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SupabaseConfigError } from "@/lib/supabase/env";
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/server", () => ({ connection: async () => {} }));
 
-let claims: { data: { claims: { sub: string } } | null; error: unknown };
-let row: { data: { wallet_address: string | null } | null; error: { code: string } | null };
-const maybeSingle = vi.fn(async () => row);
-const eq = vi.fn(() => ({ maybeSingle }));
-const select = vi.fn(() => ({ eq }));
-const from = vi.fn(() => ({ select }));
-let createClientImpl: () => Promise<unknown>;
-vi.mock("@/lib/supabase/server", () => ({ createClient: () => createClientImpl() }));
+let merchantImpl: () => Promise<unknown>;
+vi.mock("@/lib/merchant", () => ({ getDemoMerchant: () => merchantImpl() }));
 
 const readCngnBalance = vi.fn();
 vi.mock("@/lib/chain", async () => {
@@ -27,9 +21,7 @@ const WALLET = "0x52908400098527886E0F7030069857D2E4169EE7";
 
 describe("GET /api/balance", () => {
   beforeEach(() => {
-    claims = { data: { claims: { sub: "user-1" } }, error: null };
-    row = { data: { wallet_address: WALLET.toLowerCase() }, error: null };
-    createClientImpl = async () => ({ auth: { getClaims: async () => claims }, from });
+    merchantImpl = async () => ({ id: "m-1", name: "Mama T's Kitchen", area: null, walletAddress: WALLET.toLowerCase() });
     readCngnBalance.mockResolvedValue({
       balance: BigInt("12500000000"),
       decimals: 6,
@@ -53,31 +45,20 @@ describe("GET /api/balance", () => {
       blockNumber: "147805416",
     });
     expect(readCngnBalance).toHaveBeenCalledWith(WALLET);
-    expect(eq).toHaveBeenCalledWith("owner", "user-1");
-  });
-
-  it("is 401 when signed out, without reading the chain", async () => {
-    claims = { data: null, error: null };
-    const res = await GET();
-    expect(res.status).toBe(401);
-    expect(readCngnBalance).not.toHaveBeenCalled();
-  });
-
-  it("is 502 when auth can't be reached", async () => {
-    claims = { data: null, error: new AuthRetryableFetchError("down", 0) };
-    expect((await GET()).status).toBe(502);
   });
 
   it("is 409 when no wallet is saved yet (or no merchant row)", async () => {
-    row = { data: { wallet_address: null }, error: null };
+    merchantImpl = async () => ({ id: "m-1", name: "Mama T's Kitchen", area: null, walletAddress: null });
     expect((await GET()).status).toBe(409);
-    row = { data: null, error: null };
+    merchantImpl = async () => null;
     expect((await GET()).status).toBe(409);
     expect(readCngnBalance).not.toHaveBeenCalled();
   });
 
   it("is 502 when the database errors", async () => {
-    row = { data: null, error: { code: "PGRST000" } };
+    merchantImpl = async () => {
+      throw new Error("Could not load the merchant: PGRST000");
+    };
     expect((await GET()).status).toBe(502);
   });
 
@@ -94,8 +75,8 @@ describe("GET /api/balance", () => {
   });
 
   it("is 500 when Supabase isn't configured", async () => {
-    createClientImpl = async () => {
-      throw new SupabaseConfigError("NEXT_PUBLIC_SUPABASE_URL");
+    merchantImpl = async () => {
+      throw new SupabaseConfigError("SUPABASE_SECRET_KEY");
     };
     expect((await GET()).status).toBe(500);
   });

@@ -111,7 +111,7 @@ export function CounterSkeleton() {
   );
 }
 
-/** Signed in, but there's no merchant row for this account. */
+/** There's no merchant row in the database yet. */
 export function NoShop({ tab }: { tab: Tab }) {
   return (
     <div className="app">
@@ -122,8 +122,8 @@ export function NoShop({ tab }: { tab: Tab }) {
             <ScanIcon className="ic empty__icon" />
             <h1 className="empty__title">Your shop isn&apos;t set up yet</h1>
             <p className="empty__text">
-              You&apos;re signed in, but there&apos;s no shop for this account. Ask whoever runs the demo
-              to run the database setup again.
+              There&apos;s no shop in the database yet. Ask whoever runs the demo to run the database
+              setup again.
             </p>
           </div>
         </div>

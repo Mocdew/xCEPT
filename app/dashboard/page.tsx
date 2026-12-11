@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { readDemoWallet } from "@/lib/demo-wallet-balance";
-import { getSignedInMerchant } from "@/lib/merchant";
+import { getDemoMerchant } from "@/lib/merchant";
 import { getTodaysPaymentRows } from "@/lib/payments";
 import { getSiteUrl, payUrl } from "@/lib/site-url";
 
@@ -17,11 +17,11 @@ export const metadata: Metadata = {
 };
 
 /**
- * The merchant's Payments screen. proxy.ts sends signed-out visitors to /login
- * first; getSignedInMerchant() checks again, close to the data.
+ * The demo shop's Payments screen. There's no sign-in: it always shows the
+ * demo shop (lib/merchant.ts).
  *
- * Everything here reads the session, so it streams in behind <Suspense>: the
- * merchant's row first, then today's payments and the demo wallet in their own
+ * Everything here is read per request, so it streams in behind <Suspense>: the
+ * shop's row first, then today's payments and the demo wallet in their own
  * boundaries, so a slow chain read never holds up the rest.
  */
 export default function DashboardPage() {
@@ -33,7 +33,7 @@ export default function DashboardPage() {
 }
 
 async function Payments() {
-  const merchant = await getSignedInMerchant();
+  const merchant = await getDemoMerchant();
   if (!merchant) return <NoShop tab="payments" />;
 
   const siteUrl = getSiteUrl();
@@ -74,7 +74,7 @@ async function TodaysPayments({ merchantId, walletSaved }: { merchantId: string;
     console.error(`[dashboard] ${err instanceof Error ? err.message : "payments read failed"}`);
     return <LedgerError />;
   }
-  // The server's read renders first; Realtime keeps the pair and the ledger live from there.
+  // The server's read renders first; polling /api/payments keeps the pair and the ledger live from there.
   return <LivePayments merchantId={merchantId} initial={rows} walletSaved={walletSaved} />;
 }
 

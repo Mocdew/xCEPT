@@ -37,7 +37,7 @@ Keep one rule throughout: **the Demo payer private key goes into Vercel's enviro
    - **Project URL** → `NEXT_PUBLIC_SUPABASE_URL`
    - **Publishable key** (`sb_publishable_…`, or the legacy `anon` key) → `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
    - **Secret key** (`sb_secret_…`, or the legacy `service_role` key) → `SUPABASE_SECRET_KEY`. This one is server-only: it bypasses row-level security.
-3. Create the tables and sign in a test merchant: follow [`supabase/README.md`](supabase/README.md) (paste the migration into the SQL Editor, enable email sign-in, add a user).
+3. Create the tables and the demo shop: follow [`supabase/README.md`](supabase/README.md) (paste the migrations into the SQL Editor, then add one user so the shop's row exists).
 
 ## 4. Create the Upstash Redis database
 

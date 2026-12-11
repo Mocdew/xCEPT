@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { shortHex } from "@/lib/format";
 
 import { BrandMark } from "../../ui/icons";
-import { SignOutButton } from "../sign-out-button";
 
 export type Tab = "payments" | "counter";
 
@@ -13,7 +12,7 @@ export const TAB_HREFS: Record<Tab, string> = {
   counter: "/dashboard/counter",
 };
 
-/** The 60px merchant topbar: brand, the two tabs, the wallet chip and Sign out. */
+/** The 60px merchant topbar: brand, the two tabs and the wallet chip. */
 export function Topbar({
   tab,
   chip,
@@ -40,7 +39,6 @@ export function Topbar({
       </nav>
       <div className="topbar__end">
         {chip}
-        <SignOutButton />
       </div>
     </header>
   );

@@ -18,13 +18,13 @@ It reads only, never prints a value and never sends anything. It checks:
 | --- | --- |
 | Environment | All 12 variables are filled and shaped right. `NEXT_PUBLIC_SITE_URL` is a public `https://` origin (a phone can't open `localhost`). |
 | Demo wallet | It holds test cNGN and tBNB. The line "N more ₦500 payments" is the smaller of what the cNGN covers and what the tBNB covers in gas. Below 6 is a warning, below 2 a failure. |
-| Supabase | It answers, both migrations are applied, and at least one merchant has a saved wallet. Confirm email is off (otherwise `/signup` can't sign anyone in). It lists every merchant, and warns while sign-ups are open: check the list for shops you don't recognise. |
+| Supabase | It answers, both migrations are applied, the demo shop (the oldest merchant) has a saved wallet, and the publishable key is accepted. |
 | Upstash | It answers `PONG`. Without it, production `/api/pay` refuses every payment. |
-| The site | `NEXT_PUBLIC_SITE_URL/login` answers 200, so the QR code opens. |
+| The site | At `NEXT_PUBLIC_SITE_URL`, `/dashboard` and `/api/payments` answer 200 and the demo shop's pay page loads, so the deployed site has working Supabase keys and the QR code opens. |
 
 Exit code 0 means ready (warnings allowed); 1 means a payment will fail. Then, on the real devices:
 
-1. Open the deployed site on the presenting laptop, sign in, and check the dashboard shows the balance with its "read on-chain · BSC Testnet block …" line.
+1. Open the deployed site on the presenting laptop (it opens straight to the dashboard) and check it shows the balance with its "read on-chain · BSC Testnet block …" line.
 2. Scan the QR code with the phone you'll use, and check the pay page shows the shop name. Don't pay yet.
 3. Check the phone's mobile data works on its own (turn its Wi-Fi off once).
 4. Have the backup video open in a second window (see [Backup plan](#backup-plan)).
@@ -71,7 +71,6 @@ This is a dry run: it shows how many payments that one merchant has and deletes 
 npm run demo:reset -- --merchant <merchant id> --yes
 ```
 
-- `--email <sign-in email>` works in place of `--merchant`.
 - It deletes only that merchant's `payments` rows, using `SUPABASE_SECRET_KEY`. Other merchants, the merchant row and its saved wallet are left alone.
 - If a payment is still pending it says so: wait for it to finish, then run it again.
 - Reload the dashboard afterwards.
@@ -94,15 +93,15 @@ Payments are honest about failure: a screen says "Nothing was sent" only when no
 
 ### Supabase is down
 
-**What you see.** The pay page says "Payments aren't working right now"; the dashboard says "Couldn't load today's payments" (the balance still reads straight from the chain); sign-in says it couldn't reach the sign-in service. `demo:check` fails on Supabase. Check [status.supabase.com](https://status.supabase.com).
+**What you see.** The pay page says "Payments aren't working right now"; the dashboard says "Couldn't load today's payments" (the balance still reads straight from the chain). `demo:check` fails on Supabase. Check [status.supabase.com](https://status.supabase.com).
 
 **What to do.** No payment can be recorded, so none is sent. If it isn't back in a few minutes, use the backup video. A paused free-tier project also looks like this: open the Supabase dashboard and **Restore** it, then wait a minute.
 
-### Realtime doesn't land the payment
+### The dashboard doesn't land the payment
 
 **What you see.** The customer's receipt shows, but the dashboard doesn't play the landing.
 
-**What to do.** The dashboard re-reads today's payments every 4 seconds while Realtime is down, and again when the window regains focus, so the payment appears within seconds anyway (without the full landing if it was missed). Click the dashboard window once. If rows never appear, reload.
+**What to do.** The dashboard reads today's payments every 2 seconds and again when the window regains focus, so the payment should land within a couple of seconds. If the balance was scrolled out of view or the tab was in the background, the landing waits until it's visible again. Click the dashboard window once. If rows never appear, reload; if they still don't, `demo:check` says whether `/api/payments` answers.
 
 ### The venue's network fails
 
@@ -119,8 +118,8 @@ Payments are honest about failure: a screen says "Nothing was sent" only when no
 | Demo wallet empty, try again later | Not enough test cNGN or tBNB for this payment | Top up (above) |
 | Payment not sent | Refused or reverted; nothing moved | Try again; if it repeats, run `demo:check` |
 | Lost the connection | The phone dropped off during the payment | **Check again** (safe, never pays twice) |
-| Mama T's Kitchen can't take payments yet | The merchant has no saved wallet | Sign in and **Connect MetaMask** |
-| Demo wallet empty, soon after a top-up | With sign-ups open, someone else's shop is being paid | Check the merchant list in `demo:check`; delete strangers in Supabase (**Authentication → Users**), turn sign-ups off for the session, top up |
+| Mama T's Kitchen can't take payments yet | The shop has no saved wallet | Open the dashboard and **Connect MetaMask** |
+| Payments aren't working right now | The site's Supabase publishable key is wrong (or Supabase is down) | Copy the key again into Vercel, redeploy; `demo:check` checks it |
 | We couldn't find this shop | The QR code is from another deployment or an old merchant | Scan the code on the live dashboard |
 | Payments aren't working right now | Supabase down, migration 2 missing, or `DEMO_PIN` empty | Run `demo:check` |
 

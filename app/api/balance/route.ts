@@ -1,18 +1,18 @@
-import { isAuthRetryableFetchError } from "@supabase/supabase-js";
+import { connection } from "next/server";
 
 import { ConfigError, readCngnBalance } from "@/lib/chain";
+import { getDemoMerchant } from "@/lib/merchant";
 import { SupabaseConfigError } from "@/lib/supabase/env";
-import { createClient } from "@/lib/supabase/server";
 import { parseWalletAddress } from "@/lib/wallet";
 
 /**
- * GET /api/balance: the signed-in merchant's test cNGN balance, read on-chain
- * for the address saved on their own row. The dashboard polls it every few
- * seconds, so it works without MetaMask in the browser.
+ * GET /api/balance: the demo shop's test cNGN balance, read on-chain for the
+ * address saved on its row. The dashboard polls it every few seconds, so it
+ * works without MetaMask in the browser.
  *
  * 200 { address, balance, decimals, blockNumber } (balance and blockNumber are
- * decimal strings: bigints don't survive JSON). 401 signed out, 409 no wallet
- * saved yet, 500 server misconfigured, 502 the database or chain didn't answer.
+ * decimal strings: bigints don't survive JSON). 409 no wallet saved yet,
+ * 500 server misconfigured, 502 the database or chain didn't answer.
  */
 
 export type BalanceResponse = {
@@ -27,30 +27,17 @@ function json(body: unknown, status = 200) {
 }
 
 export async function GET() {
-  let supabase;
+  // Never prerender: the balance is read live, per request.
+  await connection();
+  let merchant;
   try {
-    supabase = await createClient();
+    merchant = await getDemoMerchant();
   } catch (err) {
     if (err instanceof SupabaseConfigError) return json({ error: "Server is misconfigured" }, 500);
-    throw err;
-  }
-
-  const { data: claims, error: claimsError } = await supabase.auth.getClaims();
-  if (claimsError && isAuthRetryableFetchError(claimsError)) {
     return json({ error: "Couldn't reach the database" }, 502);
   }
-  const userId = claims?.claims?.sub;
-  if (!userId) return json({ error: "Signed out" }, 401);
 
-  // RLS limits this to the user's own row; the filter makes it explicit.
-  const { data: merchant, error } = await supabase
-    .from("merchants")
-    .select("wallet_address")
-    .eq("owner", userId)
-    .maybeSingle();
-  if (error) return json({ error: "Couldn't reach the database" }, 502);
-
-  const address = parseWalletAddress(merchant?.wallet_address);
+  const address = parseWalletAddress(merchant?.walletAddress);
   if (!address) return json({ error: "No wallet saved" }, 409);
 
   try {

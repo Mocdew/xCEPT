@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { getSignedInMerchant } from "@/lib/merchant";
+import { getDemoMerchant } from "@/lib/merchant";
 import { getSiteUrl, payUrl } from "@/lib/site-url";
 
 import { LiveCounter } from "../_live/landing-ui";
@@ -26,7 +26,7 @@ export default function CounterPage() {
 }
 
 async function Counter() {
-  const merchant = await getSignedInMerchant();
+  const merchant = await getDemoMerchant();
   if (!merchant) return <NoShop tab="counter" />;
   const siteUrl = getSiteUrl();
   return (

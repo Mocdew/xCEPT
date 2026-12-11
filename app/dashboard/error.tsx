@@ -1,7 +1,6 @@
 "use client";
 
 import { AlertIcon } from "../ui/icons";
-import { SignOutButton } from "./sign-out-button";
 
 // Shown if the merchant row can't be loaded (database unreachable, say).
 export default function DashboardError({ retry }: { error: unknown; retry: () => void }) {
@@ -18,7 +17,6 @@ export default function DashboardError({ retry }: { error: unknown; retry: () =>
             <button className="btn btn--ghost btn--sm" type="button" onClick={() => retry()}>
               Try again
             </button>
-            <SignOutButton />
           </div>
         </div>
       </div>

@@ -30,23 +30,13 @@ If you ran only the first file, the pay page says "Payments aren't working right
 | `on_auth_user_created` trigger | Creates the merchant row when a user signs up. The shop name comes from the user's metadata `name` (or `shop_name`), the area from `area`; without them the part of the email before the @ is used. |
 | Realtime | Adds `payments` to the `supabase_realtime` publication for the live dashboard (phase 6). |
 
-## Turn on email sign-in and sign-up
+## The app has no sign-in
 
-**Authentication → Sign In / Providers** ([open it](https://supabase.com/dashboard/project/_/auth/providers)):
+The app has no `/login` or `/signup`: `/dashboard` always shows the **oldest** merchant row, read on the server with the secret key. The merchant row is still created by the `on_auth_user_created` trigger, so the demo shop starts as one Supabase user, added by hand below. Nobody signs in as that user. Turn **Allow new users to sign up** off in **Authentication → Sign In / Providers**: there's no page that uses it.
 
-1. Under **Email**, make sure the provider is enabled.
-2. **Allow new users to sign up**: on while testing on testnet, so testers can open a shop themselves at `/signup`. Turn it off to add merchants only by hand (below); `/signup` then says sign-ups are switched off.
-3. Turn **Confirm email** **off**, and save. The app doesn't send or handle confirmation emails: a new merchant is signed in straight away and lands on the dashboard, ready to connect MetaMask. With it on, `/signup` says sign-up isn't finished, and `npm run demo:check` fails.
+## Create the demo shop
 
-`/signup` asks for a shop name, an optional area, an email and a password. The shop name and area go in the user's metadata, where the `on_auth_user_created` trigger reads them, so the merchant row has the right name from the start.
-
-### What open sign-ups mean
-
-The publishable key is public, and `/signup` is open, so anyone can open a shop, save their own wallet and have the demo wallet pay them test cNGN. On testnet that costs nothing real, but a stranger could empty the demo wallet's float before a demo. Each payment is capped at ₦500, each phone at 5 a minute and 40 a day. Before a demo, `npm run demo:check` lists every merchant, so an unexpected one stands out; top up from the faucet if the float ran down (RUNBOOK.md). Turn sign-ups off before anything beyond testnet.
-
-## Create a test merchant by hand
-
-Testers can sign up at `/signup`. To add one yourself (this works with sign-ups on or off):
+Skip this if `select id, name from public.merchants;` already shows your shop.
 
 1. **Authentication → Users → Add user → Create new user**.
 2. Enter an email and a password, tick **Auto Confirm User**, and click **Create user**.
@@ -60,11 +50,11 @@ Testers can sign up at `/signup`. To add one yourself (this works with sign-ups 
 
    Write an apostrophe as two (`''`), as in `Mama T''s`.
 
-4. Sign in at `/login` with that email and password. The dashboard shows the name and area.
+4. Open `/dashboard`. It shows the name and area.
 
 ### The merchant's wallet
 
-`POST /api/pay` sends test cNGN to the merchant's saved `wallet_address`; while it's empty the pay page says the shop can't take payments yet. The dashboard saves it when the merchant clicks **Connect MetaMask** (or **Use this account instead** later). To set or reset it by hand, paste a MetaMask address you own (not the Demo payer), or `null` to clear it:
+`POST /api/pay` sends test cNGN to the merchant's saved `wallet_address`; while it's empty the pay page says the shop can't take payments yet. The dashboard saves it when **Connect MetaMask** is clicked while none is saved; once saved it can't be changed from the dashboard. To set or reset it by hand, paste a MetaMask address you own (not the Demo payer), or `null` to clear it:
 
 ```sql
 update public.merchants

@@ -1,39 +1,44 @@
-import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
 
 const refresh = vi.fn();
 vi.mock("next/cache", () => ({ refresh: () => refresh() }));
 
-let claims: { data: { claims: { sub: string } } | null; error: unknown };
+type Merchant = { id: string; name: string; area: string | null; walletAddress: string | null } | null;
+let merchantImpl: () => Promise<Merchant>;
+vi.mock("@/lib/merchant", () => ({ getDemoMerchant: () => merchantImpl() }));
+
 let updateResult: { data: { id: string }[] | null; error: { code: string } | null };
 const select = vi.fn(async () => updateResult);
-const eq = vi.fn(() => ({ select }));
+const is = vi.fn(() => ({ select }));
+const eq = vi.fn(() => ({ is }));
 const update = vi.fn(() => ({ eq }));
 const from = vi.fn(() => ({ update }));
-let createClientImpl: () => Promise<unknown>;
-
-vi.mock("@/lib/supabase/server", () => ({ createClient: () => createClientImpl() }));
+vi.mock("@/lib/supabase/admin", () => ({ getAdminClient: () => ({ from }) }));
 
 const { saveWalletAddress } = await import("./actions");
 
 const CHECKSUMMED = "0x52908400098527886E0F7030069857D2E4169EE7";
+const OTHER = "0x0000000000000000000000000000000000000001";
+const shop = (walletAddress: string | null): Merchant => ({ id: "m-1", name: "Mama T's Kitchen", area: null, walletAddress });
 
 describe("saveWalletAddress", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    claims = { data: { claims: { sub: "user-1" } }, error: null };
+    merchantImpl = async () => shop(null);
     updateResult = { data: [{ id: "m-1" }], error: null };
-    createClientImpl = async () => ({ auth: { getClaims: async () => claims }, from });
   });
 
-  it("saves the checksummed address on the user's own row and re-renders", async () => {
+  it("saves the checksummed address on the demo shop while it has none, and re-renders", async () => {
     await expect(saveWalletAddress(CHECKSUMMED.toLowerCase())).resolves.toEqual({
       ok: true,
       address: CHECKSUMMED,
     });
     expect(from).toHaveBeenCalledWith("merchants");
     expect(update).toHaveBeenCalledWith({ wallet_address: CHECKSUMMED });
-    expect(eq).toHaveBeenCalledWith("owner", "user-1");
+    expect(eq).toHaveBeenCalledWith("id", "m-1");
+    expect(is).toHaveBeenCalledWith("wallet_address", null);
     expect(refresh).toHaveBeenCalledOnce();
   });
 
@@ -46,21 +51,27 @@ describe("saveWalletAddress", () => {
     },
   );
 
-  it("refuses when nobody is signed in", async () => {
-    claims = { data: null, error: null };
-    await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: false, error: "signed-out" });
+  it("won't replace a wallet that's already saved", async () => {
+    merchantImpl = async () => shop(OTHER);
+    await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: false, error: "locked" });
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("reports a failure when auth can't be reached", async () => {
-    claims = { data: null, error: new AuthRetryableFetchError("down", 0) };
-    await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: false, error: "failed" });
+  it("treats saving the same wallet again as done", async () => {
+    merchantImpl = async () => shop(CHECKSUMMED.toLowerCase());
+    await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: true, address: CHECKSUMMED });
+    expect(update).not.toHaveBeenCalled();
   });
 
-  it("reports no-shop when no row was updated", async () => {
+  it("reports locked when another save got there first", async () => {
     updateResult = { data: [], error: null };
-    await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: false, error: "no-shop" });
+    await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: false, error: "locked" });
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("reports no-shop when there's no merchant", async () => {
+    merchantImpl = async () => null;
+    await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: false, error: "no-shop" });
   });
 
   it("reports a database error without detail", async () => {
@@ -68,9 +79,9 @@ describe("saveWalletAddress", () => {
     await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: false, error: "failed" });
   });
 
-  it("reports a failure when Supabase isn't configured", async () => {
-    createClientImpl = async () => {
-      throw new Error("NEXT_PUBLIC_SUPABASE_URL is not set");
+  it("reports a failure when the shop can't be read", async () => {
+    merchantImpl = async () => {
+      throw new Error("SUPABASE_SECRET_KEY is not set");
     };
     await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: false, error: "failed" });
   });

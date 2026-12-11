@@ -41,16 +41,19 @@ export function connectErrorMessage(err: unknown): FlowMessage {
   return { tone: "error", text: "MetaMask didn't finish connecting. Try again." };
 }
 
-export type SaveError = "invalid" | "signed-out" | "no-shop" | "failed";
+export type SaveError = "invalid" | "locked" | "no-shop" | "failed";
 
 export function saveErrorMessage(error: SaveError): FlowMessage {
   switch (error) {
     case "invalid":
       return { tone: "error", text: "MetaMask gave an address xCEPT can't use. Pick another account and try again." };
-    case "signed-out":
-      return { tone: "error", text: "You've been signed out. Sign in again, then connect." };
+    case "locked":
+      return {
+        tone: "error",
+        text: "This demo shop already has a wallet saved, and it can't be changed from here. To change it, clear wallet_address on the merchant in Supabase.",
+      };
     case "no-shop":
-      return { tone: "error", text: "There's no shop on this account to save the wallet to." };
+      return { tone: "error", text: "There's no shop to save the wallet to. Run the database setup first." };
     default:
       return { tone: "error", text: "Couldn't save your wallet. Check your connection and try again." };
   }

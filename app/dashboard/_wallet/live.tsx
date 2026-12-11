@@ -11,7 +11,7 @@ import { landingFigure, unitsToKobo, useLandingFigure } from "../_live/landing-u
 import { BalanceView, MismatchNotice, SavedWalletNote, type BalanceReading } from "../_ui/balance";
 import { QrCardView } from "../_ui/qr";
 import { Topbar, WalletChip, type Tab } from "../_ui/topbar";
-import { BalanceReadError, balanceQuery } from "./balance-query";
+import { balanceQuery } from "./balance-query";
 import { useMerchantWallet } from "./connect-flow";
 
 /** The topbar, with the wallet chip worked out from the saved address and MetaMask. */
@@ -57,7 +57,7 @@ export function LiveBalance({ saved }: { saved: string | null }) {
         readAt: query.dataUpdatedAt,
       }
     : query.isError
-      ? { status: "error", signedOut: query.error instanceof BalanceReadError && query.error.status === 401 }
+      ? { status: "error" }
       : { status: "loading" };
 
   return (

@@ -12,32 +12,29 @@ import {
   type RefCallback,
 } from "react";
 
-import { lagosDayStart } from "@/lib/format";
 import {
   LandingDirector,
   mostlyInView,
   type LandingEvent,
   type LandingSnapshot,
 } from "@/lib/landing";
-import { mergeRows, PAYMENT_COLUMNS, rowFromChange, toLandingItem, type RowSource } from "@/lib/live-payments";
+import { mergeRows, toLandingItem, type RowSource } from "@/lib/live-payments";
 import type { PaymentRow } from "@/lib/payment-view";
-import { createClient } from "@/lib/supabase/client";
-
-import { BALANCE_REFRESH_MS } from "../_wallet/balance-query";
 
 /**
  * The live payments feed for the merchant screens. It sits in the dashboard
  * layout, so it keeps listening (and keeps a landing that's waiting) while the
  * merchant switches between Payments and the counter display.
  *
- * - Realtime: the browser client, under RLS, on the merchant's own payments.
- *   A pending INSERT joins the ledger as "Sending…"; the UPDATE to confirmed lands.
- * - Missed nothing: every (re)subscribe, tab focus and coming back online refetches today's rows.
- * - Realtime down: the same refetch polls every few seconds, like the balance.
+ * - Live: there's no sign-in, so browser Realtime can't read the payments
+ *   table. Instead the feed polls /api/payments (the demo shop's rows, read on
+ *   the server) every POLL_MS. A pending row joins the ledger as "Sending…";
+ *   when a poll sees it confirmed, it lands.
+ * - Missed nothing: tab focus and coming back online poll at once.
  * - The landing waits until the balance (or the counter display) is 60% in view.
  */
 
-/** "off" until the channel first joins (polling covers that gap too). */
+/** "off" until the first poll answers; "down" while polls fail. */
 export type RealtimeStatus = "off" | "live" | "down";
 type TargetKind = "balance" | "counter";
 
@@ -84,7 +81,8 @@ export function useFeedSource(merchantId: string, initial?: readonly PaymentRow[
 }
 
 const IO_THRESHOLDS = [0, 0.2, 0.4, 0.6, 0.8, 1];
-const LEDGER_LIMIT = 100;
+/** How often the feed asks for today's payments: a payment lands within this of confirming. */
+export const POLL_MS = 2000;
 
 export function LiveFeedProvider({
   children,
@@ -153,91 +151,44 @@ export function LiveFeedProvider({
     };
   }, [proofBeatMs]);
 
-  // Realtime, with a reconnect that backs off, and a refetch each time it (re)joins.
+  // Poll the demo shop's payments; ingest what changed (merging lands newly confirmed rows).
   useEffect(() => {
     if (offline || !merchantId) return;
-    let supabase: ReturnType<typeof createClient>;
-    try {
-      supabase = createClient();
-    } catch (err) {
-      console.error(`[dashboard] realtime off: ${err instanceof Error ? err.message : "no Supabase client"}`);
-      return;
-    }
-
     let disposed = false;
     let inflight = false;
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    let retry: ReturnType<typeof setTimeout> | null = null;
-    let attempt = 0;
-    let joins = 0;
 
     const refetch = async () => {
       if (inflight || disposed) return;
       inflight = true;
       try {
-        const { data, error } = await supabase
-          .from("payments")
-          .select(PAYMENT_COLUMNS)
-          .eq("merchant_id", merchantId)
-          .gte("created_at", lagosDayStart())
-          .order("number", { ascending: false })
-          .limit(LEDGER_LIMIT);
-        if (error) console.warn(`[dashboard] payments refetch failed: ${error.code ?? "unknown"}`);
-        else if (!disposed && data) ingest(data, "refetch");
+        const res = await fetch("/api/payments", { cache: "no-store" });
+        if (!res.ok) {
+          console.warn(`[dashboard] payments poll failed: ${res.status}`);
+          if (!disposed) setRealtime("down");
+          return;
+        }
+        const body = (await res.json()) as { merchantId: string; rows: PaymentRow[] };
+        if (disposed || body.merchantId !== merchantId) return;
+        ingest(body.rows, "refetch");
+        setRealtime("live");
       } catch {
-        // Offline: the next focus, poll or rejoin tries again.
+        // Offline: the next poll, focus or "online" tries again.
+        if (!disposed) setRealtime("down");
       } finally {
         inflight = false;
       }
     };
     refetchRef.current = () => void refetch();
 
-    const open = () => {
-      if (disposed) return;
-      const ch = supabase.channel(`payments:${merchantId}:${++joins}`);
-      channel = ch;
-      ch.on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "payments", filter: `merchant_id=eq.${merchantId}` },
-        (payload) => {
-          const row = rowFromChange(payload);
-          if (row) ingest([row], "live");
-        },
-      ).subscribe((status, err) => {
-        if (disposed || channel !== ch) return;
-        if (status === "SUBSCRIBED") {
-          attempt = 0;
-          setRealtime("live");
-          void refetch();
-          return;
-        }
-        // CHANNEL_ERROR, TIMED_OUT or CLOSED: poll meanwhile, and rejoin with a fresh channel.
-        if (err) console.warn(`[dashboard] realtime ${status}: ${err.message}`);
-        setRealtime("down");
-        channel = null;
-        void supabase.removeChannel(ch);
-        const delay = Math.min(30_000, 1000 * 2 ** attempt++);
-        retry = setTimeout(open, delay);
-      });
-    };
-
-    open();
+    void refetch();
+    const id = setInterval(() => void refetch(), POLL_MS);
     return () => {
       disposed = true;
+      clearInterval(id);
       refetchRef.current = null;
-      if (retry) clearTimeout(retry);
-      if (channel) void supabase.removeChannel(channel);
-      channel = null;
       setRealtime("off");
     };
   }, [merchantId, offline, ingest]);
-
-  // The fallback: while Realtime is down, read the rows on the balance's rhythm.
-  useEffect(() => {
-    if (offline || !merchantId || realtime === "live") return;
-    const id = setInterval(() => refetchRef.current?.(), BALANCE_REFRESH_MS);
-    return () => clearInterval(id);
-  }, [offline, merchantId, realtime]);
 
   // Back to the tab, or back online: catch up, and play what was waiting.
   useEffect(() => {
@@ -262,7 +213,7 @@ export function LiveFeedProvider({
   const connect = useCallback(
     (id: string, initial?: readonly PaymentRow[]) => {
       if (merchantRef.current !== null && merchantRef.current !== id) {
-        // Another merchant (a new sign-in): start over.
+        // Another merchant: start over.
         rowsRef.current = null;
         baselineRef.current = false;
         setRows(null);
