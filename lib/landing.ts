@@ -184,17 +184,15 @@ export class LandingDirector {
     this.tintTimers.add(tint);
 
     this.clearTimer("beatTimer");
-    if (reduced) {
-      // Everything lands at once: no "Finding…", no count-up.
+    // The claim, then its proof a beat later. Reduced motion keeps this beat:
+    // "Finding its record…" is a state, not movement (DESIGN.md: cut animation
+    // time, never skip a state). Only the rise and the count-up collapse.
+    for (const id of ids) this.finding.add(id);
+    this.beatTimer = setTimeout(() => {
+      this.beatTimer = null;
       this.finding.clear();
-    } else {
-      for (const id of ids) this.finding.add(id);
-      this.beatTimer = setTimeout(() => {
-        this.beatTimer = null;
-        this.finding.clear();
-        this.emit();
-      }, this.env.proofBeatMs ?? LANDING.proofBeatMs);
-    }
+      this.emit();
+    }, this.env.proofBeatMs ?? LANDING.proofBeatMs);
 
     if (this.env.onCounter()) {
       this.overlay = latest;

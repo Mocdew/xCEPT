@@ -320,7 +320,7 @@ export function PayFlow({
             </div>
           </div>
           <div className="amount" data-error={over}>
-            <p className="amount__figure" id="amount-figure" data-empty={!amount}>
+            <p className="amount__figure" id="amount-figure" data-empty={!amount} aria-live="polite" aria-atomic="true">
               {formatNairaWhole(value)}
             </p>
             <p className="amount__help" id="amount-help" aria-live="polite">
@@ -376,6 +376,9 @@ export function PayFlow({
           </div>
           <p className="pin__status" role="status">
             {pinError ? `That's not the demo PIN. Use ${demoPin.split("").join(" ")}.` : ""}
+          </p>
+          <p className="sr-only" aria-live="polite" aria-atomic="true">
+            {busy ? "Checking the PIN." : pin.length > 0 ? `${pin.length} of ${PIN_LENGTH} digits entered.` : ""}
           </p>
           <div className="pin__demo">
             <InfoIcon />
@@ -544,6 +547,13 @@ function FailScreen({
     return (
       <NoticeScreen icon="alert" title="Too many payments from this phone" actions={back}>
         <p>Nothing was sent, and your PIN wasn&apos;t stored. Wait a minute, then try again.</p>
+      </NoticeScreen>
+    );
+  }
+  if (fail.kind === "CHAIN_UNAVAILABLE") {
+    return (
+      <NoticeScreen icon="alert" title="BNB Smart Chain Testnet isn't answering" actions={back}>
+        <p>Nothing was sent, and your PIN wasn&apos;t stored. The test network is slow right now; try again in a moment.</p>
       </NoticeScreen>
     );
   }

@@ -93,12 +93,24 @@ Never paste the key into code, a commit, an issue, a chat (including with Claude
 | `RPC_URL` | `https://data-seed-prebsc-1-s1.bnbchain.org:8545` |
 | `DEMO_PIN` | a short PIN you choose, e.g. 4 digits |
 | `MAX_AMOUNT_NAIRA` | `500` |
+| `NEXT_PUBLIC_SITE_URL` | the deployed URL, e.g. `https://pay.example.ng` (see below) |
 | `NEXT_PUBLIC_SUPABASE_URL` | from step 3 |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | from step 3 |
 | `SUPABASE_SECRET_KEY` | from step 3 |
 | `UPSTASH_REDIS_REST_URL` | from step 4 |
 | `UPSTASH_REDIS_REST_TOKEN` | from step 4 |
 | `PAYER_PRIVATE_KEY` | already added in step 8 |
+
+### `NEXT_PUBLIC_SITE_URL` must be the deployed URL
+
+The QR code on the dashboard encodes `${NEXT_PUBLIC_SITE_URL}/pay/{merchantId}`. A customer's phone opens exactly that address, so:
+
+- **In Vercel, set it to the deployed site's public `https://` URL**, with no path and no trailing slash. Never `http://localhost:…`: a phone can't reach the laptop's localhost, and the scan opens nothing. If it's unset, the app falls back to Vercel's production domain, but set it explicitly so the code never changes under you.
+- **A short custom domain is best.** The shorter the URL, the fewer modules the QR code needs, so it scans faster from across a counter, and a person can read it off the screen (`pay.example.ng/pay/…` rather than `xcept-git-main-yourteam.vercel.app/pay/…`). Add it under **Vercel → Project → Settings → Domains**, then set `NEXT_PUBLIC_SITE_URL` to it.
+- It's baked in at build time (it starts with `NEXT_PUBLIC_`), so **redeploy** after changing it.
+- Locally, set it to the dev server's address (`http://localhost:3001` if it runs on port 3001). Phones can't scan that; to try a phone against your laptop, use the deployed site instead.
+
+`npm run demo:check` warns when it's localhost or not https.
 
 Then, for local development, in the `app` folder:
 
@@ -119,6 +131,6 @@ Open `.env.local` in your editor and fill in the same values. `.env.local` is gi
 - [ ] The Vercel production URL shows the demo strip and the xCEPT mark.
 - [ ] The Demo payer holds test cNGN (5,000 after one claim).
 - [ ] The Demo payer holds some tBNB for gas.
-- [ ] All eleven variables are set in Vercel, and `.env.local` exists locally.
+- [ ] All twelve variables are set in Vercel, and `.env.local` exists locally. `npm run demo:check` lists any that aren't.
 
 When all four are ticked, phase 2 (proving one transfer through `/api/pay`) can start.

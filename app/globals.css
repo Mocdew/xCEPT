@@ -124,7 +124,10 @@ dl,
 dd {
   margin: 0;
 }
-p {
+p,
+figcaption,
+li,
+dd {
   text-wrap: pretty;
 }
 h1,
@@ -477,6 +480,10 @@ strong {
   outline-offset: 4px;
   border-radius: 4px;
 }
+.field__hint {
+  font-size: var(--t-13);
+  color: var(--mute);
+}
 
 /* ---------- Sign-in ---------- */
 .login {
@@ -526,6 +533,22 @@ strong {
 }
 .login__note {
   margin-top: -16px;
+}
+.login__note a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+/* After a confirmation link: what happened, and what to do next. */
+.login__notice {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+  font-size: var(--t-14);
+  color: var(--ink-2);
 }
 .claimline {
   font-size: var(--t-18);
@@ -1665,6 +1688,26 @@ strong {
 .iconbtn[data-copied="true"] {
   color: var(--accent);
 }
+
+/* Touch targets on the customer's phone: every control takes a hit area of at
+   least 44 x 44px. The drawn size stays as DESIGN.md sets it (34px chips, 40px
+   back button, 28px copy button, 42px buttons); only the invisible area grows. */
+.capp .chip,
+.capp .iconbtn,
+.capp .btn--md {
+  position: relative;
+}
+.capp .chip::after,
+.capp .iconbtn::after,
+.capp .btn--md::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+}
 .btn--lg {
   --h: 52px;
   font-size: var(--t-15);
@@ -2132,5 +2175,11 @@ strong {
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
+  }
+  /* The landed tint is a state, not movement: hold it still for its 2.8s
+     (the row loses .is-new when the landing ends) instead of a 1ms flash. */
+  .table tr.is-new {
+    animation: none !important;
+    background-color: var(--accent-tint);
   }
 }

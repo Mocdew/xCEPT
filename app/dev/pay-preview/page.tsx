@@ -53,6 +53,7 @@ const FLOW: Record<string, PayPreview> = {
   "not-sent": { screen: "fail", fail: { kind: "TX_FAILED" } },
   "not-confirmed": { screen: "fail", fail: { kind: "NOT_CONFIRMED", hash: HASH, explorer: EXPLORER } },
   "lost-connection": { screen: "fail", fail: { kind: "NETWORK" } },
+  "rpc-down": { screen: "fail", fail: { kind: "CHAIN_UNAVAILABLE" } },
 };
 // "live": the real flow with no preview prop, so it really POSTs /api/pay.
 // For checking the client by hand (stub fetch in the console); never in production.

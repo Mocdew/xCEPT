@@ -234,7 +234,7 @@ describe("the counter display", () => {
 });
 
 describe("reduced motion", () => {
-  it("lands everything at once: no 'Finding…' beat at all", () => {
+  it("keeps the claim-then-proof beat: 'Finding…' is a state, not motion", () => {
     const h = harness();
     h.env.reduced = true;
     const seen: LandingSnapshot[] = [];
@@ -247,8 +247,10 @@ describe("reduced motion", () => {
       onLand: (e) => h.events.push(e),
     });
     d.receive(item(459));
-    expect(seen.every((s) => s.finding.size === 0)).toBe(true);
+    expect(seen.at(-1)?.finding.size).toBe(1);
     expect(h.events[0].reducedMotion).toBe(true);
+    vi.advanceTimersByTime(LANDING.proofBeatMs);
+    expect(seen.at(-1)?.finding.size).toBe(0);
     // The claim, the title and the announcement still happen.
     expect(seen.at(-1)?.current?.latest.view.no).toBe("0459");
     expect(seen.at(-1)?.title).toBe("+₦500.00 received · xCEPT");

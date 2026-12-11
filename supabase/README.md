@@ -30,16 +30,54 @@ If you ran only the first file, the pay page says "Payments aren't working right
 | `on_auth_user_created` trigger | Creates the merchant row when a user signs up. The shop name comes from the user's metadata `name` (or `shop_name`), the area from `area`; without them the part of the email before the @ is used. |
 | Realtime | Adds `payments` to the `supabase_realtime` publication for the live dashboard (phase 6). |
 
-## Turn on email sign-in
+## Turn on email sign-in and sign-up
 
-**Authentication → Sign In / Providers**:
+**Authentication → Sign In / Providers** ([open it](https://supabase.com/dashboard/project/_/auth/providers)):
 
 1. Under **Email**, make sure the provider is enabled.
-2. Turn **Allow new users to sign up** **off**, and save.
+2. **Allow new users to sign up**: on while testing on testnet, so testers can open a shop themselves at `/signup`. Turn it off to add merchants only by hand (below); `/signup` then says sign-ups are switched off.
+3. **Confirm email**: your choice (see below). Save.
 
-The app has no sign-up page; you add merchants yourself (below), and **Add user** works with sign-ups off. Leave them off: the publishable key is public, so with sign-ups on anyone could create an account through the Supabase API, get a merchant row from the trigger, save their own wallet and have the demo wallet pay them.
+`/signup` asks for a shop name, an optional area, an email and a password. The shop name and area go in the user's metadata, where the `on_auth_user_created` trigger reads them, so the merchant row has the right name from the start.
 
-## Create a test merchant
+### Confirm email: on or off
+
+- **Off** (simplest for testnet testers): a new merchant is signed in straight away and lands on the dashboard, ready to connect MetaMask.
+- **On**: the page says "Check your email". The link opens `/auth/callback`, which signs them in and opens the dashboard. For that to work:
+  - **Authentication → URL Configuration**: set **Site URL** to the deployed URL, and add `https://<your domain>/auth/callback` (and `http://localhost:3001/auth/callback` for local testing) under **Redirect URLs**.
+  - Supabase's built-in email service only sends to members of your Supabase organization, a few emails an hour. For outside testers, set up custom SMTP ([below](#custom-smtp-for-confirmation-emails)) or turn **Confirm email** off.
+  - The link must be opened in the browser that signed up. If it's opened elsewhere, the email is still confirmed and `/login` says to sign in.
+
+### Custom SMTP for confirmation emails
+
+Any SMTP provider works (Resend, Postmark, Brevo, SendGrid, Amazon SES). These steps use [Resend](https://resend.com): its free plan covers a testnet demo, and Supabase has a ready-made integration for it. You need a domain you control (the same short domain you'd use for the QR code is fine), because providers only send to outside addresses from a verified domain.
+
+1. **Verify a sending domain.** In Resend, **Domains → Add domain**. A subdomain such as `mail.yourdomain.ng` keeps it apart from anything else on the domain. Add the DNS records Resend shows (SPF, DKIM, and the MX record for bounces) at your DNS host, then wait for the domain to show **Verified**. That usually takes minutes, sometimes an hour.
+2. **Create an API key.** **API Keys → Create API key**, permission **Sending access**, limited to that domain. Copy it once; it's the SMTP password. Paste it only into Supabase, never into the repo or a chat.
+3. **Point Supabase at it.** [Authentication → Emails → SMTP Settings](https://supabase.com/dashboard/project/_/auth/smtp), turn on **Enable custom SMTP** and fill in:
+
+   | Field | Value |
+   | --- | --- |
+   | Sender email | `no-reply@mail.yourdomain.ng` (on the verified domain) |
+   | Sender name | `xCEPT` |
+   | Host | `smtp.resend.com` |
+   | Port | `465` |
+   | Username | `resend` |
+   | Password | the API key from step 2 |
+
+   Save. Or use Resend's Supabase integration (in Resend, **Settings → Integrations → Supabase**), which fills these in for you.
+4. **Raise the email rate limit.** With custom SMTP on, [Authentication → Rate Limits](https://supabase.com/dashboard/project/_/auth/rate-limits) lets you set how many emails an hour Supabase sends. The default is low; 30 to 100 an hour is plenty for testers.
+5. **Set the redirect URLs.** [Authentication → URL Configuration](https://supabase.com/dashboard/project/_/auth/url-configuration): **Site URL** is the deployed site, and **Redirect URLs** include `https://<your domain>/auth/callback` and `http://localhost:3001/auth/callback`. Without these the link goes to the Site URL's home page instead of signing the merchant in.
+6. **Optional: word the email.** [Authentication → Emails → Templates → Confirm signup](https://supabase.com/dashboard/project/_/auth/templates): for example the subject "Confirm your xCEPT shop" and a line saying it's a testnet demo with test tokens only. Keep `{{ .ConfirmationURL }}` as the link.
+7. **Try it.** Open `/signup` (locally on port 3001, or on the deployed site), sign up with an email address you can read, and open the link in the same browser. You should land on the dashboard with your shop's name. If the email doesn't arrive, check spam, then **Authentication → Logs** in Supabase and **Emails** in Resend. Delete the test account afterwards in **Authentication → Users**; its merchant row goes with it.
+
+### What open sign-ups mean
+
+The publishable key is public, and `/signup` is open, so anyone can open a shop, save their own wallet and have the demo wallet pay them test cNGN. On testnet that costs nothing real, but a stranger could empty the demo wallet's float before a demo. Each payment is capped at ₦500, each phone at 5 a minute and 40 a day. Before a demo, `npm run demo:check` lists every merchant, so an unexpected one stands out; top up from the faucet if the float ran down (RUNBOOK.md). Turn sign-ups off before anything beyond testnet.
+
+## Create a test merchant by hand
+
+Testers can sign up at `/signup`. To add one yourself (this works with sign-ups on or off):
 
 1. **Authentication → Users → Add user → Create new user**.
 2. Enter an email and a password, tick **Auto Confirm User**, and click **Create user**.

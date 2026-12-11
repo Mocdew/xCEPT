@@ -12,8 +12,12 @@ describe("authRedirect", () => {
     expect(authRedirect(path, false)).toBeNull(),
   );
 
-  it("sends signed-in merchants from /login to /dashboard", () => {
-    expect(authRedirect("/login", true)).toBe("/dashboard");
+  it.each(["/login", "/signup"])("sends signed-in merchants from %s to /dashboard", (path) => {
+    expect(authRedirect(path, true)).toBe("/dashboard");
+  });
+
+  it.each(["/signup", "/auth/callback"])("lets signed-out visitors open %s", (path) => {
+    expect(authRedirect(path, false)).toBeNull();
   });
 
   it.each(["/", "/dashboard", "/pay/abc"])("lets signed-in merchants open %s", (path) =>

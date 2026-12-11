@@ -8,7 +8,10 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "wallet": "node --env-file-if-exists=.env.local scripts/check-wallet.mjs"
+    "wallet": "node --env-file-if-exists=.env.local scripts/check-wallet.mjs",
+    "e2e": "playwright test",
+    "demo:check": "node --env-file-if-exists=.env.local scripts/demo-check.mjs",
+    "demo:reset": "node --env-file-if-exists=.env.local scripts/demo-reset.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
