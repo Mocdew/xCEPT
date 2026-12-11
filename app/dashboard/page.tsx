@@ -1,95 +1,91 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { readDemoWallet } from "@/lib/demo-wallet-balance";
 import { getSignedInMerchant } from "@/lib/merchant";
+import { latestConfirmed, ledgerSummary } from "@/lib/payment-view";
+import { getTodaysPayments } from "@/lib/payments";
+import { getSiteUrl, payUrl } from "@/lib/site-url";
 
-import { BrandMark, ScanIcon } from "../ui/icons";
-import { SignOutButton } from "./sign-out-button";
+import { BudgetUnavailable, BudgetSkeleton, BudgetView } from "./_ui/budget";
+import { LedgerError } from "./_ui/ledger-error";
+import { LedgerView, PairView } from "./_ui/payments";
+import { LedgerSkeleton, NoShop, PaymentsFrame, PaymentsSkeleton } from "./_ui/shell";
+import { LiveBalance, LiveQrCard, LiveTopbar } from "./_wallet/live";
 
 export const metadata: Metadata = {
   title: "Payments · xCEPT",
 };
 
 /**
- * The merchant's dashboard. proxy.ts redirects signed-out visitors to /login
- * before this renders, and getSignedInMerchant() checks again, close to the data.
+ * The merchant's Payments screen. proxy.ts sends signed-out visitors to /login
+ * first; getSignedInMerchant() checks again, close to the data.
  *
- * Everything but the merchant's own name and area is static, so it prerenders
- * into the shell; the name streams in behind <Suspense> because it reads the
- * session cookie. Wallet, QR code and balance arrive in phase 4.
+ * Everything here reads the session, so it streams in behind <Suspense>: the
+ * merchant's row first, then today's payments and the demo wallet in their own
+ * boundaries, so a slow chain read never holds up the rest.
  */
 export default function DashboardPage() {
   return (
-    <div className="app">
-      <header className="topbar">
-        <span className="brand">
-          <BrandMark className="brand__mark" />
-          <span className="brand__word">xCEPT</span>
-        </span>
-        <div className="topbar__end">
-          <SignOutButton />
-        </div>
-      </header>
-
-      <main className="dash dash--solo">
-        <div className="dash__main">
-          <Suspense fallback={<MerchantHeadSkeleton />}>
-            <MerchantHead />
-          </Suspense>
-
-          <section className="ledger" aria-labelledby="ledger-title">
-            <div className="ledger__head">
-              <h2 className="ledger__title" id="ledger-title">
-                Today&apos;s payments
-              </h2>
-            </div>
-            <div className="empty">
-              <ScanIcon className="ic empty__icon" />
-              <h3 className="empty__title">No payments yet</h3>
-              <p className="empty__text">
-                When a customer scans your code and pays, the payment appears here with its BscScan
-                link.
-              </p>
-            </div>
-          </section>
-        </div>
-      </main>
-    </div>
+    <Suspense fallback={<PaymentsSkeleton />}>
+      <Payments />
+    </Suspense>
   );
 }
 
-async function MerchantHead() {
+async function Payments() {
   const merchant = await getSignedInMerchant();
+  if (!merchant) return <NoShop tab="payments" />;
 
-  if (!merchant) {
-    return (
-      <section className="head" aria-labelledby="m-name">
-        <h1 className="head__name" id="m-name">
-          Your shop isn&apos;t set up yet
-        </h1>
-        <p className="head__sub">
-          You&apos;re signed in, but there&apos;s no shop for this account. Ask whoever runs the
-          demo to run the database setup again.
-        </p>
-      </section>
-    );
-  }
+  const siteUrl = getSiteUrl();
+  const saved = merchant.walletAddress;
 
   return (
-    <section className="head rise" aria-labelledby="m-name">
-      <h1 className="head__name" id="m-name">
-        {merchant.name}
-      </h1>
-      {merchant.area && <p className="head__sub">{merchant.area}</p>}
-    </section>
+    <PaymentsFrame
+      topbar={<LiveTopbar tab="payments" saved={saved} />}
+      name={merchant.name}
+      area={merchant.area}
+      balance={<LiveBalance saved={saved} />}
+      payments={
+        <Suspense fallback={<LedgerSkeleton />}>
+          <TodaysPayments merchantId={merchant.id} walletSaved={!!saved} />
+        </Suspense>
+      }
+      qr={
+        <LiveQrCard
+          saved={saved}
+          merchantName={merchant.name}
+          payUrl={siteUrl ? payUrl(siteUrl, merchant.id) : null}
+        />
+      }
+      budget={
+        <Suspense fallback={<BudgetSkeleton />}>
+          <DemoWallet />
+        </Suspense>
+      }
+    />
   );
 }
 
-function MerchantHeadSkeleton() {
+async function TodaysPayments({ merchantId, walletSaved }: { merchantId: string; walletSaved: boolean }) {
+  let payments;
+  try {
+    payments = await getTodaysPayments(merchantId);
+  } catch (err) {
+    console.error(`[dashboard] ${err instanceof Error ? err.message : "payments read failed"}`);
+    return <LedgerError />;
+  }
+  const latest = latestConfirmed(payments);
   return (
-    <section className="head" aria-busy="true" aria-label="Loading your shop">
-      <span className="skel skel--title" />
-      <span className="skel skel--sub" />
-    </section>
+    <>
+      {latest && <PairView payment={latest} />}
+      <LedgerView payments={payments} summary={ledgerSummary(payments)} walletSaved={walletSaved} />
+    </>
   );
+}
+
+async function DemoWallet() {
+  const result = await readDemoWallet();
+  if (result.kind !== "ok") return <BudgetUnavailable reason={result.kind} />;
+  return <BudgetView meter={result.meter} />;
 }

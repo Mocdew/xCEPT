@@ -2,6 +2,7 @@ import "server-only";
 
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 
 import { LOGIN_PATH } from "@/lib/auth-routes";
 import { createClient } from "@/lib/supabase/server";
@@ -21,8 +22,12 @@ export type SignedInMerchant = {
  * Redirects to /login when nobody is signed in (or the session is invalid). Returns null when the user is
  * signed in but has no merchant row (the migration ran after they signed up and
  * before its backfill, say). Throws on a database error.
+ *
+ * Wrapped in React's cache(), so several components in one render share one read.
  */
-export async function getSignedInMerchant(): Promise<SignedInMerchant | null> {
+export const getSignedInMerchant = cache(loadSignedInMerchant);
+
+async function loadSignedInMerchant(): Promise<SignedInMerchant | null> {
   const supabase = await createClient();
 
   const { data: claims, error: claimsError } = await supabase.auth.getClaims();

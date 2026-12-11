@@ -39,3 +39,54 @@ export function AlertIcon({ className = "ic" }: { className?: string }) {
     </svg>
   );
 }
+
+export function WalletIcon({ className = "ic" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M14.75 6.75V5.5a1 1 0 0 0-1-1h-8A1.75 1.75 0 0 0 4 6.25v7.75a1.75 1.75 0 0 0 1.75 1.75h9.5a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1H5.75A1.75 1.75 0 0 1 4 5" />
+      <circle cx="12.75" cy="11.25" r=".9" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+export function ExternalIcon({ className = "ic" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M8.5 4.5H6a1.5 1.5 0 0 0-1.5 1.5v8A1.5 1.5 0 0 0 6 15.5h8a1.5 1.5 0 0 0 1.5-1.5v-2.5M11.5 4.5h4v4M15.5 4.5 9.5 10.5" />
+    </svg>
+  );
+}
+
+export function CheckIcon({ className = "ic" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
+      <path d="m4.75 10.5 3.25 3.25 7.25-7.5" />
+    </svg>
+  );
+}
+
+export function DisplayIcon({ className = "ic" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
+      <rect x="3" y="4" width="14" height="9.5" rx="1.75" />
+      <path d="M7.5 16.5h5M10 13.5v3" />
+    </svg>
+  );
+}
+
+export function LinkIcon({ className = "ic" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M8.6 11.4a2.9 2.9 0 0 0 4.1 0l2.4-2.4A2.9 2.9 0 0 0 11 4.9l-.7.7M11.4 8.6a2.9 2.9 0 0 0-4.1 0l-2.4 2.4A2.9 2.9 0 0 0 9 15.1l.7-.7" />
+    </svg>
+  );
+}
+
+export function InfoIcon({ className = "ic" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
+      <circle cx="10" cy="10" r="7" />
+      <path d="M10 9.25v4.25M10 6.6v.1" />
+    </svg>
+  );
+}

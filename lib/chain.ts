@@ -21,7 +21,7 @@ import { bscTestnet } from "viem/chains";
  * Error messages name the variable but never echo its value.
  */
 
-export const EXPLORER_TX_URL = "https://testnet.bscscan.com/tx/";
+export { EXPLORER_TX_URL } from "./explorer";
 
 /** Public BSC Testnet RPCs tried after RPC_URL, in order. */
 const BACKUP_RPC_URLS = [
@@ -64,7 +64,7 @@ function readPrivateKey(): Hex {
   return key as Hex;
 }
 
-function createChain() {
+function createReadChain() {
   const rpcUrls = [process.env.RPC_URL?.trim(), ...BACKUP_RPC_URLS].filter(
     (url, i, all): url is string => !!url && all.indexOf(url) === i,
   );
@@ -75,16 +75,54 @@ function createChain() {
     throw new ConfigError("CNGN_DECIMALS", "must be a small whole number");
   }
 
+  return {
+    token: requireAddress("CNGN_TOKEN_ADDRESS"),
+    // Safe: a validated 1–2 digit integer, not a money amount.
+    decimals: Number(decimalsRaw),
+    transport,
+    publicClient: createPublicClient({ chain: bscTestnet, transport }),
+  };
+}
+
+function createChain() {
+  const read = getReadChain();
   const account = privateKeyToAccount(readPrivateKey());
 
   return {
     account,
-    token: requireAddress("CNGN_TOKEN_ADDRESS"),
-    // Safe: a validated 1–2 digit integer, not a money amount.
-    decimals: Number(decimalsRaw),
-    publicClient: createPublicClient({ chain: bscTestnet, transport }),
-    walletClient: createWalletClient({ account, chain: bscTestnet, transport }),
+    token: read.token,
+    decimals: read.decimals,
+    publicClient: read.publicClient,
+    walletClient: createWalletClient({ account, chain: bscTestnet, transport: read.transport }),
   };
+}
+
+let readChain: ReturnType<typeof createReadChain> | undefined;
+
+/**
+ * Public reads only (balances, blocks): no private key needed. Throws
+ * `ConfigError` if the token settings are missing.
+ */
+export function getReadChain() {
+  readChain ??= createReadChain();
+  return readChain;
+}
+
+/**
+ * The test cNGN balance of `owner`, read at a known block so the block shown
+ * beside the figure is the one the figure came from.
+ */
+export async function readCngnBalance(owner: Address) {
+  const { publicClient, token, decimals } = getReadChain();
+  const blockNumber = await publicClient.getBlockNumber({ cacheTime: 0 });
+  const balance = await publicClient.readContract({
+    address: token,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: [owner],
+    blockNumber,
+  });
+  return { balance, decimals, blockNumber };
 }
 
 let chain: ReturnType<typeof createChain> | undefined;

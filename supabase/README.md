@@ -15,7 +15,7 @@ The file is safe to run again: it skips or replaces what already exists, and it 
 
 | Object | What it's for |
 | --- | --- |
-| `merchants` | One row per merchant: `name`, `area`, `wallet_address` (null until MetaMask is connected in phase 4). |
+| `merchants` | One row per merchant: `name`, `area`, `wallet_address` (null until the merchant connects MetaMask on the dashboard). |
 | `payments` | Test cNGN payments in kobo (`amount_kobo`), with `status` `pending` / `confirmed` / `failed`, `tx_hash`, `block_number` and a unique `idempotency_key`. `number` is the "No. 0459" shown in the ledger. |
 | Row-level security | A signed-in merchant reads and updates only their own row, and only `name`, `area` and `wallet_address`. They read only their own payments. Nobody but the server (secret key) can insert or change payments. |
 | `get_public_merchant(id)` | Returns only `id` and `name`, for the public pay page. |
@@ -47,9 +47,9 @@ The app has no sign-up page; you add merchants yourself (below), and **Add user*
 
 4. Sign in at `/login` with that email and password. The dashboard shows the name and area.
 
-### Until phase 4: set the merchant's wallet by hand
+### The merchant's wallet
 
-`POST /api/pay` sends test cNGN to the merchant's saved `wallet_address` and answers 409 while it's empty. Phase 4 saves it when the merchant connects MetaMask. To test payments before then, paste a MetaMask address you own (not the Demo payer):
+`POST /api/pay` sends test cNGN to the merchant's saved `wallet_address` and answers 409 while it's empty. The dashboard saves it when the merchant clicks **Connect MetaMask** (or **Use this account instead** later). To set or reset it by hand, paste a MetaMask address you own (not the Demo payer), or `null` to clear it:
 
 ```sql
 update public.merchants
