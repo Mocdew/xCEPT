@@ -69,7 +69,387 @@
   --t-amount: 4rem;
   --t-display: 6rem;
 
-  /* ---------- Motion ---------- */
+  /* ---------- Page shell: demo strip, then the screen ---------- */
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+/* ---------- Icons (1.6px stroked line icons) ---------- */
+.ic {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- Buttons ---------- */
+.btn {
+  --h: 36px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--h);
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: var(--r);
+  font-size: var(--t-14);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+  transition:
+    background-color var(--dur) var(--ease),
+    border-color var(--dur) var(--ease),
+    color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease),
+    transform 120ms var(--ease);
+}
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.btn--sm {
+  --h: 32px;
+  padding: 0 12px;
+  font-size: var(--t-13);
+  border-radius: var(--r-sm);
+}
+.btn--sm .ic {
+  width: 16px;
+  height: 16px;
+}
+.btn--md {
+  --h: 42px;
+  padding: 0 18px;
+}
+.btn--block {
+  width: 100%;
+}
+.btn--primary {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: var(--sh-primary);
+}
+.btn--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.btn--primary:active:not(:disabled) {
+  background: var(--accent-press);
+}
+.btn--primary:disabled:not([aria-busy="true"]) {
+  background: var(--panel-2);
+  color: var(--faint);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.btn--ghost {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+  box-shadow: var(--sh-1);
+}
+.btn--ghost:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: #fcfcfc;
+}
+.btn--ghost:active:not(:disabled) {
+  background: var(--panel);
+}
+/* Busy: the label hides behind a centred spinner; the button keeps its fill. */
+.btn[aria-busy="true"] {
+  color: transparent;
+  pointer-events: none;
+}
+.btn__spinner {
+  display: none;
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: spin 0.8s linear infinite;
+}
+.btn__spinner--ink {
+  width: 14px;
+  height: 14px;
+  border-color: var(--line-strong);
+  border-top-color: var(--ink);
+}
+.btn[aria-busy="true"] .btn__spinner {
+  display: block;
+}
+
+/* ---------- Fields ---------- */
+.field {
+  display: grid;
+  gap: 6px;
+}
+.field label {
+  font-size: var(--t-13);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.field input {
+  height: 44px;
+  width: 100%;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  font-size: var(--t-15);
+  box-shadow: var(--sh-1);
+  transition:
+    border-color var(--dur) var(--ease),
+    box-shadow var(--dur) var(--ease);
+}
+.field input::placeholder {
+  color: var(--mute);
+  opacity: 1;
+}
+.field input:hover {
+  border-color: var(--line-strong);
+}
+.field input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(26, 127, 75, 0.16);
+}
+.field input:read-only {
+  color: var(--ink-2);
+}
+.field[data-invalid="true"] input {
+  border-color: var(--danger);
+}
+.field[data-invalid="true"] input:focus-visible {
+  box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.14);
+}
+.field__error,
+.form-error {
+  font-size: var(--t-13);
+  color: var(--danger);
+}
+.form-error:focus-visible {
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+/* ---------- Sign-in ---------- */
+.login {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 48px 24px 120px;
+}
+.login__inner {
+  display: grid;
+  gap: 32px;
+  width: min(400px, 100%);
+}
+.login__form {
+  display: grid;
+  gap: 16px;
+}
+.login__intro {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.login__title {
+  font-size: var(--t-26);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+.login__lede {
+  color: var(--mute);
+}
+.login__form .btn {
+  margin-top: 6px;
+}
+.login__proof {
+  display: grid;
+  gap: 4px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.login__proof figcaption {
+  margin-top: 6px;
+  font-size: var(--t-13);
+  color: var(--mute);
+}
+.login__note {
+  margin-top: -16px;
+}
+.claimline {
+  font-size: var(--t-18);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.claimline__amt {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Signed-in app: topbar ---------- */
+.app {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  height: 60px;
+  padding: 0 max(var(--gutter), calc((100% - var(--max)) / 2 + var(--gutter)));
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.topbar__end {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+/* ---------- Payments layout ---------- */
+.dash {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  align-items: start;
+  gap: 40px;
+  width: 100%;
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 36px var(--gutter) 128px;
+}
+/* Phase 3: no side column (QR card and demo wallet) yet. */
+.dash--solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dash__main {
+  display: grid;
+  gap: 28px;
+  min-width: 0;
+  container: main / inline-size;
+}
+.head__name {
+  font-size: var(--t-26);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+.head__sub {
+  margin-top: 2px;
+  font-size: var(--t-14);
+  color: var(--mute);
+}
+
+/* ---------- Ledger ---------- */
+.ledger__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+}
+.ledger__title {
+  font-size: var(--t-18);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+/* Dashed border means "empty" */
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 36px 24px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  text-align: center;
+}
+.empty__icon {
+  width: 28px;
+  height: 28px;
+  color: var(--mute);
+  stroke-width: 1.4;
+}
+.empty__title {
+  font-size: var(--t-15);
+  font-weight: 600;
+}
+.empty__text {
+  max-width: 52ch;
+  font-size: var(--t-14);
+  color: var(--mute);
+}
+.empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* ---------- Loading skeleton ---------- */
+.skel {
+  display: block;
+  border-radius: var(--r-sm);
+  background: linear-gradient(90deg, var(--panel) 0%, var(--panel-2) 50%, var(--panel) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+.skel--title {
+  width: min(280px, 70%);
+  height: 31px;
+}
+.skel--sub {
+  width: min(140px, 40%);
+  height: 18px;
+  margin-top: 6px;
+}
+
+@media (max-width: 1080px) {
+  .dash {
+    gap: 28px;
+    padding-top: 28px;
+  }
+}
+@media (max-width: 600px) {
+  .demo-strip__net,
+  .brand__word {
+    display: none;
+  }
+  .topbar {
+    gap: 12px;
+  }
+  .dash {
+    padding-top: 20px;
+  }
+}
+
+/* ---------- Motion ---------- */
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --dur: 180ms;
 
@@ -257,6 +637,19 @@ strong {
 }
 .rise {
   animation: rise 260ms var(--ease) both;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

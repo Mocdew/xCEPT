@@ -47,11 +47,6 @@ try {
   console.log(`cNGN        ${formatUnits(cngn, decimals)}`);
   console.log(`tBNB        ${formatUnits(tbnb, 18)}`);
 
-  const merchant = process.env.DEMO_MERCHANT_ADDRESS?.trim();
-  if (!merchant) console.log("Merchant    DEMO_MERCHANT_ADDRESS is not set");
-  else if (!isAddress(merchant)) console.log("Merchant    DEMO_MERCHANT_ADDRESS is not a valid 0x address");
-  else console.log(`Merchant    ${merchant}`);
-
   const ready = cngn > 0n && tbnb > 0n;
   console.log(ready ? "✓ Wallet can pay" : "✗ Wallet needs cNGN and tBNB from the faucets (see SETUP.md)");
   process.exit(ready ? 0 : 2);

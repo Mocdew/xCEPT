@@ -1,13 +1,10 @@
 import { BaseError, parseUnits, WaitForTransactionReceiptTimeoutError } from "viem";
 
 import { payBodySchema } from "@/lib/amount";
-import {
-  ConfigError,
-  EXPLORER_TX_URL,
-  erc20Abi,
-  getChain,
-  getDemoMerchantAddress,
-} from "@/lib/chain";
+import { ConfigError, EXPLORER_TX_URL, erc20Abi, getChain } from "@/lib/chain";
+import { findPayee, type PayeeLookup } from "@/lib/payee";
+import { getAdminClient } from "@/lib/supabase/admin";
+import { SupabaseConfigError } from "@/lib/supabase/env";
 
 // Sending plus waiting for one BSC Testnet block normally takes a few seconds;
 // leave room for a slow RPC before the platform cuts the request off.
@@ -31,8 +28,12 @@ function logError(stage: string, err: unknown) {
 }
 
 /**
- * Phase 2: send `amount` naira of test cNGN from the Demo payer wallet to the
- * demo merchant, and answer only once the transfer is confirmed on chain.
+ * Send `amount` naira of test cNGN from the Demo payer wallet to the wallet
+ * the merchant `merchantId` saved, and answer only once the transfer is
+ * confirmed on chain.
+ *
+ * 400 bad body · 404 unknown merchant · 409 merchant has no wallet yet ·
+ * 500 server misconfigured · 502/503/504 chain or database trouble.
  *
  * TODO(phase 5): before anything else, check the customer's PIN against
  * DEMO_PIN, rate-limit per IP with Upstash, insert a `pending` payment row
@@ -45,7 +46,7 @@ export async function POST(request: Request) {
   try {
     body = await request.json();
   } catch {
-    return json({ error: "Body must be JSON like {\"amount\":\"100\"}" }, 400);
+    return json({ error: 'Body must be JSON like {"merchantId":"…","amount":"100"}' }, 400);
   }
 
   const maxNaira = process.env.MAX_AMOUNT_NAIRA?.trim() || "500";
@@ -57,16 +58,33 @@ export async function POST(request: Request) {
     return json({ error: "Server is misconfigured" }, 500);
   }
   if (!parsed.success) {
-    return json({ error: parsed.error.issues[0]?.message ?? "Invalid amount" }, 400);
+    return json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, 400);
   }
-  const { amount } = parsed.data;
+  const { merchantId, amount } = parsed.data;
 
-  // 2. Chain setup and the merchant to pay.
+  // 2. The merchant to pay: their saved wallet, read with the secret key.
+  let payee: PayeeLookup;
+  try {
+    payee = await findPayee(getAdminClient(), merchantId);
+  } catch (err) {
+    logError("merchant", err);
+    if (err instanceof SupabaseConfigError) {
+      return json({ error: "Server is misconfigured" }, 500);
+    }
+    return json({ error: "Could not look up the merchant, try again" }, 502);
+  }
+  if (payee.kind === "not_found") {
+    return json({ error: "Unknown merchant" }, 404);
+  }
+  if (payee.kind === "no_wallet") {
+    return json({ error: "This merchant hasn't connected a wallet yet" }, 409);
+  }
+  const merchant = payee.walletAddress;
+
+  // 3. Chain setup.
   let chain: ReturnType<typeof getChain>;
-  let merchant: ReturnType<typeof getDemoMerchantAddress>;
   try {
     chain = getChain();
-    merchant = getDemoMerchantAddress();
   } catch (err) {
     if (err instanceof ConfigError) logError("config", err);
     else logError("config", new Error("chain setup failed"));
@@ -75,7 +93,7 @@ export async function POST(request: Request) {
   const { account, token, decimals, publicClient, walletClient } = chain;
   const value = parseUnits(amount, decimals);
 
-  // 3. Make sure the demo wallet can pay: enough cNGN and enough tBNB for gas.
+  // 4. Make sure the demo wallet can pay: enough cNGN and enough tBNB for gas.
   let gas: bigint;
   try {
     const [cngn, tbnb] = await Promise.all([
@@ -111,7 +129,7 @@ export async function POST(request: Request) {
     return json({ error: "Could not reach BSC Testnet, try again" }, 502);
   }
 
-  // 4. Send, then wait for the receipt. Success only after it confirms.
+  // 5. Send, then wait for the receipt. Success only after it confirms.
   let hash: `0x${string}`;
   try {
     hash = await walletClient.writeContract({

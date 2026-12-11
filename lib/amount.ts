@@ -38,7 +38,14 @@ export function amountSchema(maxNaira: string) {
     });
 }
 
-/** Request body for `POST /api/pay` (phase 2: amount only). */
+/** A merchant's id, as on their pay page and QR code (a Postgres uuid). */
+export const merchantIdSchema = z
+  .string({ error: "merchantId must be a string" })
+  .trim()
+  .toLowerCase()
+  .pipe(z.uuid({ error: "merchantId must be a merchant id (a UUID)" }));
+
+/** Request body for `POST /api/pay`: `{ merchantId, amount }`. */
 export function payBodySchema(maxNaira: string) {
-  return z.object({ amount: amountSchema(maxNaira) });
+  return z.object({ merchantId: merchantIdSchema, amount: amountSchema(maxNaira) });
 }

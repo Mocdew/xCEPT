@@ -94,8 +94,3 @@ export function getChain() {
   chain ??= createChain();
   return chain;
 }
-
-/** Stand-in for the Supabase merchant lookup that arrives in phase 3. */
-export function getDemoMerchantAddress(): Address {
-  return requireAddress("DEMO_MERCHANT_ADDRESS");
-}

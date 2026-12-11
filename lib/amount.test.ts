@@ -54,12 +54,26 @@ describe("amountSchema", () => {
 
 describe("payBodySchema", () => {
   const body = payBodySchema("500");
+  const merchantId = "1279a95a-e79b-4737-adc0-fa3828ce0b13";
 
-  it("parses { amount }", () => {
-    expect(body.parse({ amount: "100" })).toEqual({ amount: "100" });
+  it("parses { merchantId, amount }", () => {
+    expect(body.parse({ merchantId, amount: "100" })).toEqual({ merchantId, amount: "100" });
+  });
+
+  it("normalises the merchant id to lower case", () => {
+    expect(body.parse({ merchantId: merchantId.toUpperCase(), amount: "1" }).merchantId).toBe(
+      merchantId,
+    );
   });
 
   it("rejects a missing amount", () => {
-    expect(body.safeParse({}).success).toBe(false);
+    expect(body.safeParse({ merchantId }).success).toBe(false);
   });
+
+  it.each([undefined, "", "mama-t", "1279a95a-e79b-4737-adc0", 42])(
+    "rejects merchantId %s",
+    (id) => {
+      expect(body.safeParse({ merchantId: id, amount: "100" }).success).toBe(false);
+    },
+  );
 });
