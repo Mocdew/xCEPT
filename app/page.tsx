@@ -1,69 +1,47 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+// Phase 1 placeholder: only the demo strip and the brand mark, so a deploy can be checked.
+
+function BrandMark({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
+      <rect width="24" height="24" rx="6" fill="var(--ink)" />
+      <path
+        d="M5.5 9V7A1.5 1.5 0 0 1 7 5.5h2M15 5.5h2A1.5 1.5 0 0 1 18.5 7v2M18.5 15v2a1.5 1.5 0 0 1-1.5 1.5h-2M9 18.5H7A1.5 1.5 0 0 1 5.5 17v-2"
+        fill="none"
+        stroke="#fff"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+      <path
+        d="m8.6 12.2 2.3 2.3 4.5-4.7"
+        fill="none"
+        stroke="#fff"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 export default function Home() {
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.tsx</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+    <>
+      <p className="demo-strip">
+        <strong>Demo</strong>
+        <span>Test tokens, no real money · BNB Smart Chain Testnet</span>
+      </p>
+      <main
+        style={{
+          minHeight: "calc(100dvh - 33px)",
+          display: "grid",
+          placeItems: "center",
+        }}
+      >
+        <h1 className="brand brand--lg">
+          <BrandMark className="brand__mark" />
+          <span>xCEPT</span>
+        </h1>
       </main>
-    </div>
+    </>
   );
 }

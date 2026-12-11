@@ -1,0 +1,124 @@
+# xCEPT setup checklist (phase 1)
+
+These are the steps only you can do: they need your accounts, your wallet or your private key. Do them in order. Each one says what to copy and where it goes.
+
+**Phase 1 is done when** the empty app is live on Vercel (you see the "Demo · Test tokens, no real money · BNB Smart Chain Testnet" strip and the xCEPT mark) **and** the Demo payer wallet holds test cNGN and tBNB.
+
+Keep one rule throughout: **the Demo payer private key goes into Vercel's environment variables, and nowhere else.** Not into code, not into a commit, not into a chat, not into a screenshot.
+
+---
+
+## 1. Create the GitHub repo and push
+
+1. On GitHub, create a new **empty** repository (no README, no .gitignore, no licence). Private is fine.
+2. In a terminal, from the `app` folder:
+
+   ```bash
+   git add -A
+   git commit -m "Phase 1 scaffold"
+   git branch -M main
+   git remote add origin https://github.com/YOUR-NAME/YOUR-REPO.git
+   git push -u origin main
+   ```
+
+3. Before you push, run `git status` and check that no `.env` or `.env.local` file is listed. Only `.env.example` should appear.
+
+## 2. Create the Vercel project
+
+1. In Vercel, choose **Add New → Project** and import the GitHub repo.
+2. Framework preset: **Next.js** (detected automatically). Leave the build settings as they are.
+3. If the repo root is the `app` folder, leave **Root Directory** empty. If you pushed the whole `xCEPT` folder instead, set Root Directory to `app`.
+4. You can deploy straight away; the home page needs no variables yet. You'll add them in step 9.
+
+## 3. Create the Supabase project
+
+1. In Supabase, create a new project. Pick the region closest to you (for Nigeria, Europe West is usually fastest). Save the database password in your password manager.
+2. Open **Project Settings → API Keys** (and **Data API** for the URL) and copy:
+   - **Project URL** → `NEXT_PUBLIC_SUPABASE_URL`
+   - **Publishable key** (`sb_publishable_…`, or the legacy `anon` key) → `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+   - **Secret key** (`sb_secret_…`, or the legacy `service_role` key) → `SUPABASE_SECRET_KEY`. This one is server-only: it bypasses row-level security.
+3. No tables yet. They come in phase 3.
+
+## 4. Create the Upstash Redis database
+
+1. In Upstash, create a **Redis** database. Pick the region nearest your Vercel functions (Vercel's default is Washington, D.C., `iad1`, so a US East region works well).
+2. On the database page, under **REST API**, copy:
+   - `UPSTASH_REDIS_REST_URL`
+   - `UPSTASH_REDIS_REST_TOKEN` (the normal token, not the read-only one)
+
+## 5. Set up MetaMask: the Demo payer account and BSC Testnet
+
+1. In MetaMask, create a **second account** and name it **Demo payer**. Use it for test tokens only, never for real money.
+2. Open the network list and switch on **Show test networks** ([MetaMask help](https://support.metamask.io/configure/networks/how-to-view-testnets-in-metamask/)).
+3. Add **BNB Smart Chain Testnet**. The quickest way is [chainlist.org](https://chainlist.org) with **Include testnets** on: search "BNB Smart Chain Testnet" (chain 97) and click **Add to MetaMask**. To add it by hand instead:
+   - Network name: BNB Smart Chain Testnet
+   - RPC URL: `https://data-seed-prebsc-1-s1.bnbchain.org:8545`
+   - Chain ID: `97`
+   - Currency symbol: `tBNB`
+   - Block explorer: `https://testnet.bscscan.com`
+4. With Demo payer selected and BSC Testnet active, use **Import tokens** and paste `0x9538F41EE9f9d5B5A9f3154f355B88f4B1372E89`. The symbol (cNGN) and decimals (6) fill in by themselves.
+5. Copy the Demo payer **address** (starts with `0x`, safe to share). You'll paste it into the faucets.
+
+## 6. Get tBNB for gas
+
+The Demo payer pays a tiny gas fee in tBNB for each transfer. A small amount (0.05–0.1 tBNB) covers hundreds of payments.
+
+1. Use a BSC Testnet faucet. Chainstack's is one option ([Chainstack faucets](https://docs.chainstack.com/docs/faucets)); it may ask you to sign in.
+2. Paste the Demo payer address and claim.
+3. In MetaMask (BSC Testnet, Demo payer), check the tBNB balance is above zero.
+
+## 7. Claim test cNGN
+
+1. Open the [cNGN faucet](https://cngn.co/faucet).
+2. Select BSC Testnet, paste the Demo payer address and claim. Each claim gives **5,000 test cNGN**. With the ₦500 cap, one claim covers at least ten payments.
+3. In MetaMask, check the Demo payer shows 5,000 cNGN. You can also check on [testnet.bscscan.com](https://testnet.bscscan.com) by searching the address.
+
+## 8. Export the Demo payer private key into Vercel only
+
+1. In MetaMask, open the Demo payer account's menu → **Account details** → **Show private key**, and enter your MetaMask password.
+2. Copy it, then go **straight** to Vercel: **Project → Settings → Environment Variables**.
+3. Add `PAYER_PRIVATE_KEY` with the key as the value. Make sure it starts with `0x` (add it if MetaMask shows the key without it). Tick **Production**, **Preview** and **Development**, and mark it **Sensitive** if Vercel offers the option.
+4. Clear your clipboard afterwards (copy any other text).
+
+Never paste the key into code, a commit, an issue, a chat (including with Claude) or a screenshot. If it ever leaks, create a new Demo payer account and move the test tokens.
+
+## 9. Fill in the other variables
+
+`.env.example` lists every variable with a comment. Add each to **Vercel → Project → Settings → Environment Variables**:
+
+| Variable | Value |
+| --- | --- |
+| `CNGN_TOKEN_ADDRESS` | `0x9538F41EE9f9d5B5A9f3154f355B88f4B1372E89` |
+| `CNGN_DECIMALS` | `6` |
+| `RPC_URL` | `https://data-seed-prebsc-1-s1.bnbchain.org:8545` |
+| `DEMO_PIN` | a short PIN you choose, e.g. 4 digits |
+| `MAX_AMOUNT_NAIRA` | `500` |
+| `NEXT_PUBLIC_SUPABASE_URL` | from step 3 |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | from step 3 |
+| `SUPABASE_SECRET_KEY` | from step 3 |
+| `UPSTASH_REDIS_REST_URL` | from step 4 |
+| `UPSTASH_REDIS_REST_TOKEN` | from step 4 |
+| `PAYER_PRIVATE_KEY` | already added in step 8 |
+
+Then, for local development, in the `app` folder:
+
+```bash
+cp .env.example .env.local
+```
+
+Open `.env.local` in your editor and fill in the same values. `.env.local` is git-ignored. For `PAYER_PRIVATE_KEY`, you can leave it blank locally until phase 2; when you need it, paste it into `.env.local` yourself on your own machine, never through a chat.
+
+## 10. Deploy and check
+
+1. In Vercel, open **Deployments** and **Redeploy** the latest one (new variables only apply to new deployments). Or push any commit.
+2. Open the production URL. You should see the white "Demo" strip with an amber dot reading "Test tokens, no real money · BNB Smart Chain Testnet", and the xCEPT mark in the middle of the page.
+3. Locally, `npm run dev` and open http://localhost:3000 to see the same page.
+
+## Done when
+
+- [ ] The Vercel production URL shows the demo strip and the xCEPT mark.
+- [ ] The Demo payer holds test cNGN (5,000 after one claim).
+- [ ] The Demo payer holds some tBNB for gas.
+- [ ] All eleven variables are set in Vercel, and `.env.local` exists locally.
+
+When all four are ticked, phase 2 (proving one transfer through `/api/pay`) can start.
