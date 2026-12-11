@@ -19,6 +19,7 @@ import { PaymentsFrame, PaymentsSkeleton } from "../../dashboard/_ui/shell";
 import { Topbar, WalletChip, type Tab } from "../../dashboard/_ui/topbar";
 import { LiveBalance, LiveQrCard, LiveTopbar } from "../../dashboard/_wallet/live";
 import { Providers } from "../../dashboard/providers";
+import { LandingPreview } from "./landing-preview";
 
 /**
  * DEV ONLY. The merchant dashboard with sample data, one state per ?state=,
@@ -46,6 +47,11 @@ const STATES = [
   // /api/balance answers 401 here (no session), so "live-saved" shows the read error.
   "live",
   "live-saved",
+  // Phase 6: the live landing with a "Simulate a confirmed payment" button.
+  // Add &beat=<ms> to stretch the proof's first beat for still frames, and
+  // &capture=1 to make the spinners finite for impeccable's motion capture.
+  "landing",
+  "counter-landing",
 ] as const;
 type State = (typeof STATES)[number];
 
@@ -70,7 +76,16 @@ export default function DashboardPreviewPage({ searchParams }: PageProps<"/dev/d
         await connection();
         const raw = Array.isArray(params.state) ? params.state[0] : params.state;
         const state: State = STATES.includes(raw as State) ? (raw as State) : "dashboard";
-        return <Preview state={state} now={requestTime()} />;
+        const beat = Number(Array.isArray(params.beat) ? params.beat[0] : params.beat);
+        const capture = params.capture === "1";
+        return (
+          <Preview
+            state={state}
+            now={requestTime()}
+            beat={beat > 0 ? Math.min(beat, 60_000) : undefined}
+            capture={capture}
+          />
+        );
       })}
     </Suspense>
   );
@@ -135,8 +150,31 @@ function samplePayments(kind: "concept" | "statuses", now: number): PaymentRow[]
 
 const READY_STEPS: ConnectSteps = { add: "pending", switch: "pending", read: "pending" };
 
-function Preview({ state, now }: { state: State; now: number }) {
+function Preview({ state, now, beat, capture }: { state: State; now: number; beat?: number; capture?: boolean }) {
   if (state === "loading") return <PaymentsSkeleton />;
+
+  if (state === "landing" || state === "counter-landing") {
+    const landingHrefs: Record<Tab, string> = {
+      payments: `/dev/dashboard-preview?state=landing${beat ? `&beat=${beat}` : ""}`,
+      counter: `/dev/dashboard-preview?state=counter-landing${beat ? `&beat=${beat}` : ""}`,
+    };
+    return (
+      <LandingPreview
+        tab={state === "landing" ? "payments" : "counter"}
+        proofBeatMs={beat}
+        capture={capture}
+        sample={{
+          merchant: MERCHANT,
+          payUrl: PAY_URL,
+          hrefs: landingHrefs,
+          rows: samplePayments("concept", now),
+          balanceKobo: 1_250_000,
+          block: 147_805_416,
+          readAt: now,
+        }}
+      />
+    );
+  }
 
   if (state === "live" || state === "live-saved") {
     const liveSaved = state === "live-saved" ? MERCHANT.wallet : null;

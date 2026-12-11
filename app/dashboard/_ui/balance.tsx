@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 
 import { formatAge, shortHex } from "@/lib/format";
 import type { FlowMessage } from "@/lib/wallet-errors";
@@ -27,6 +27,7 @@ export function BalanceView({
   busy = false,
   onConnect,
   onSwitch,
+  targetRef,
   children,
 }: {
   state: BalanceState;
@@ -37,11 +38,13 @@ export function BalanceView({
   busy?: boolean;
   onConnect?: () => void;
   onSwitch?: () => void;
+  /** Where the live feed checks the merchant can see a payment land. */
+  targetRef?: Ref<HTMLDivElement>;
   /** Notes under the figure: the account-mismatch warning, the MetaMask check. */
   children?: ReactNode;
 }) {
   return (
-    <div className="balance" data-wallet={state}>
+    <div className="balance" data-wallet={state} ref={targetRef}>
       <p className="balance__label">Test cNGN balance</p>
 
       {state === "disconnected" && (

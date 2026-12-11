@@ -1,10 +1,13 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
 
 import { formatInteger, formatNairaUnits } from "@/lib/format";
 import { sameAddress } from "@/lib/wallet";
 
+import { useFeed } from "../_live/feed";
+import { landingFigure, unitsToKobo, useLandingFigure } from "../_live/landing-ui";
 import { BalanceView, MismatchNotice, SavedWalletNote, type BalanceReading } from "../_ui/balance";
 import { QrCardView } from "../_ui/qr";
 import { Topbar, WalletChip, type Tab } from "../_ui/topbar";
@@ -17,10 +20,22 @@ export function LiveTopbar({ tab, saved }: { tab: Tab; saved: string | null }) {
   return <Topbar tab={tab} chip={view.chip && <WalletChip {...view.chip} />} />;
 }
 
-/** The balance block, wired to MetaMask (connect) and the server (balance). */
+/**
+ * The balance block, wired to MetaMask (connect) and the server (balance).
+ * When a payment lands, the figure counts up to the new balance.
+ */
 export function LiveBalance({ saved }: { saved: string | null }) {
   const wallet = useMerchantWallet(saved);
   const { view } = wallet;
+  const { target, onLand } = useFeed();
+  const targetRef = useMemo(() => target("balance"), [target]);
+  const queryClient = useQueryClient();
+
+  // A payment just landed: read the chain again now, rather than at the next tick.
+  useEffect(
+    () => onLand(() => void queryClient.invalidateQueries({ queryKey: ["cngn-balance"] })),
+    [onLand, queryClient],
+  );
 
   const query = useQuery({
     ...balanceQuery(saved ?? ""),
@@ -29,10 +44,15 @@ export function LiveBalance({ saved }: { saved: string | null }) {
 
   // A read for a different address (the saved one just changed) doesn't count.
   const data = query.data && sameAddress(query.data.address, saved) ? query.data : undefined;
+  const kobo = useMemo(
+    () => (data ? { kobo: unitsToKobo(data.balance, data.decimals), block: Number(data.blockNumber) } : null),
+    [data],
+  );
+  const counted = useLandingFigure(kobo);
   const reading: BalanceReading = data
     ? {
         status: "ok",
-        figure: formatNairaUnits(BigInt(data.balance), data.decimals),
+        figure: landingFigure(kobo, counted, formatNairaUnits(BigInt(data.balance), data.decimals)),
         block: formatInteger(BigInt(data.blockNumber)),
         readAt: query.dataUpdatedAt,
       }
@@ -49,6 +69,7 @@ export function LiveBalance({ saved }: { saved: string | null }) {
       reading={reading}
       onConnect={wallet.connect}
       onSwitch={wallet.switchNetwork}
+      targetRef={targetRef}
     >
       {view.mismatch ? (
         <MismatchNotice

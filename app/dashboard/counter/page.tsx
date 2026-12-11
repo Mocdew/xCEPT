@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { getSignedInMerchant } from "@/lib/merchant";
 import { getSiteUrl, payUrl } from "@/lib/site-url";
 
-import { CounterView } from "../_ui/counter";
+import { LiveCounter } from "../_live/landing-ui";
 import { CounterSkeleton, NoShop } from "../_ui/shell";
 import { LiveTopbar } from "../_wallet/live";
 
@@ -14,7 +14,8 @@ export const metadata: Metadata = {
 
 /**
  * The counter display: the shop's QR code, large, for a till screen or to turn
- * toward the customer. The "received" overlay arrives with realtime (phase 6).
+ * toward the customer. When a payment lands, "₦500.00 received" and its proof
+ * take the code's place for 6 seconds.
  */
 export default function CounterPage() {
   return (
@@ -31,7 +32,8 @@ async function Counter() {
   return (
     <div className="app">
       <LiveTopbar tab="counter" saved={merchant.walletAddress} />
-      <CounterView
+      <LiveCounter
+        merchantId={merchant.id}
         merchantName={merchant.name}
         payUrl={siteUrl ? payUrl(siteUrl, merchant.id) : null}
         walletAddress={merchant.walletAddress}

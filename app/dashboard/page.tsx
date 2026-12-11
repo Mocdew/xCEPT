@@ -3,14 +3,13 @@ import { Suspense } from "react";
 
 import { readDemoWallet } from "@/lib/demo-wallet-balance";
 import { getSignedInMerchant } from "@/lib/merchant";
-import { latestConfirmed, ledgerSummary } from "@/lib/payment-view";
-import { getTodaysPayments } from "@/lib/payments";
+import { getTodaysPaymentRows } from "@/lib/payments";
 import { getSiteUrl, payUrl } from "@/lib/site-url";
 
 import { BudgetUnavailable, BudgetSkeleton, BudgetView } from "./_ui/budget";
 import { LedgerError } from "./_ui/ledger-error";
-import { LedgerView, PairView } from "./_ui/payments";
 import { LedgerSkeleton, NoShop, PaymentsFrame, PaymentsSkeleton } from "./_ui/shell";
+import { LivePayments } from "./_live/landing-ui";
 import { LiveBalance, LiveQrCard, LiveTopbar } from "./_wallet/live";
 
 export const metadata: Metadata = {
@@ -68,20 +67,15 @@ async function Payments() {
 }
 
 async function TodaysPayments({ merchantId, walletSaved }: { merchantId: string; walletSaved: boolean }) {
-  let payments;
+  let rows;
   try {
-    payments = await getTodaysPayments(merchantId);
+    rows = await getTodaysPaymentRows(merchantId);
   } catch (err) {
     console.error(`[dashboard] ${err instanceof Error ? err.message : "payments read failed"}`);
     return <LedgerError />;
   }
-  const latest = latestConfirmed(payments);
-  return (
-    <>
-      {latest && <PairView payment={latest} />}
-      <LedgerView payments={payments} summary={ledgerSummary(payments)} walletSaved={walletSaved} />
-    </>
-  );
+  // The server's read renders first; Realtime keeps the pair and the ledger live from there.
+  return <LivePayments merchantId={merchantId} initial={rows} walletSaved={walletSaved} />;
 }
 
 async function DemoWallet() {

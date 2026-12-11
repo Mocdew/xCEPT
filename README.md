@@ -13,9 +13,9 @@ xCEPT is a QR checkout demo. A customer scans a merchant's QR code with their ph
 | 3 | Supabase email sign-in, `merchants` and `payments` tables with row-level security, merchant lookup | Done |
 | 4 | Merchant dashboard: connect MetaMask, live balance, QR code, today's payments, demo wallet, counter display | Done |
 | 5 | Customer pay page `/pay/{merchantId}`: PIN, rate limit, recording payments, receipt | Done |
-| 6 | Realtime: payments appear on the dashboard and counter display as they land | Later |
+| 6 | Realtime: payments land on the dashboard and counter display as they confirm | Done |
 
-Scanning the QR code opens `/pay/{merchantId}`. Every payment is recorded before anything is sent, so it shows in today's ledger; the dashboard picks it up on its next load until phase 6 makes it live.
+Scanning the QR code opens `/pay/{merchantId}`. Every payment is recorded before anything is sent, so it shows in today's ledger as "Sending…", and it lands on the merchant's screen the moment it confirms.
 
 ## How it works
 
@@ -24,6 +24,8 @@ Scanning the QR code opens `/pay/{merchantId}`. Every payment is recorded before
 - **The QR code** encodes `${NEXT_PUBLIC_SITE_URL}/pay/{merchantId}`. It stays locked until a wallet is saved. `/dashboard/counter` shows it full screen for the shop counter.
 - **The Demo payer** is one wallet the server controls. It pays every customer payment, so customers never need tokens or gas. Its private key lives only in environment variables.
 - **The customer** scans the QR code with their phone camera, picks an amount (up to ₦500), types the demo PIN printed on the screen and watches three steps: "Demo PIN checked", "Sending test cNGN from the demo wallet", "Confirmed on BNB Smart Chain Testnet". The receipt has its own address, `/r/{paymentId}`, so a refresh or a shared link shows it again.
+- **The landing.** The dashboard listens to the merchant's own `payments` rows over Supabase Realtime (the browser client, under row-level security). When a row turns confirmed, the claim lands first ("+₦500.00 received", its number and time), and the proof reads "Finding its record…" for 600ms before it resolves to the hash, block and BscScan link. The new ledger row resolves in the same tick. The balance counts up over 700ms, the row takes a green tint for 2.8s, the tab title says "+₦500.00 received · xCEPT" for 5s, and screen readers hear it. Payments that arrive close together land as one. If the balance isn't on screen (scrolled away, or the browser tab is in the background), the landing waits and plays when it comes back into view. On the counter display, "₦500.00 received" and its proof replace the QR code for 6 seconds. With reduced motion, everything lands at once.
+- **Nothing missed.** Each time Realtime joins or rejoins, when the tab regains focus and when the browser comes back online, the dashboard reads today's payments again. While Realtime is down it reads them every 4 seconds, like the balance.
 - **Every payment** links to its transaction on [testnet.bscscan.com](https://testnet.bscscan.com), so anyone can check it.
 
 ## Stack
@@ -136,7 +138,17 @@ With `npm run dev` running, open `/dev/pay-preview?state=…` to see each custom
 
 ### Dashboard preview
 
-With `npm run dev` running, open `/dev/dashboard-preview` to see the dashboard without signing in. Change `?state=` to see each state: `dashboard`, `connect`, `connecting`, `wrong-network`, `empty`, `low`, `mismatch`, `not-connected`, `statuses`, `errors`, `loading`, `counter`, `counter-locked`, `live`, `live-saved`.
+With `npm run dev` running, open `/dev/dashboard-preview` to see the dashboard without signing in. Change `?state=` to see each state: `dashboard`, `connect`, `connecting`, `wrong-network`, `empty`, `low`, `mismatch`, `not-connected`, `statuses`, `errors`, `loading`, `counter`, `counter-locked`, `live`, `live-saved`, `landing`, `counter-landing`.
+
+`landing` and `counter-landing` run the real feed and landing with no Supabase: **Simulate a confirmed payment** (or **Two, close together**) lands a sample payment. Add `&beat=8000` to hold the "Finding its record…" beat long enough for a screenshot, and `&capture=1` to make the spinners finite for a motion capture.
+
+### Watch a live payment land
+
+1. Fill in `DEMO_PIN` (four digits) and `NEXT_PUBLIC_SITE_URL` (`http://localhost:3001` for a dev server on port 3001) in `.env.local`, then restart `npm run dev`.
+2. Apply both migrations in `supabase/migrations/` in the Supabase SQL editor, if you haven't.
+3. Window one: sign in at `/login`, open `/dashboard` and connect MetaMask, so the shop has a saved wallet.
+4. Window two, side by side: open the pay page (**Copy pay link** on the QR card), pick ₦100 and type the demo PIN.
+5. Watch window one. The row appears as "Sending…", then the payment lands: the claim, then its proof a beat later, and the balance counts up. Switch window one to **Counter display** to see the large "received" overlay instead.
 
 ## Project layout
 
@@ -149,6 +161,7 @@ app/
     actions.ts             saves the wallet address (server action)
     providers.tsx          wagmi + TanStack Query
     _wallet/               MetaMask connect flow and live balance
+    _live/                 Realtime feed, landing queue wiring, live pair, ledger and counter
     _ui/                   presentational pieces
   api/balance/             merchant's on-chain balance
   api/pay/                 the payment route
@@ -160,7 +173,9 @@ app/
 lib/
   chain.ts                 viem clients, token reads, Demo payer
   merchant.ts, payee.ts    merchant lookups
-  payments.ts              today's payments
+  payments.ts              today's payments (the server's first read)
+  live-payments.ts         Realtime rows: what lands, and the pair/ledger view
+  landing.ts               the landing queue, beats and count-up (timer-driven, tested)
   payment-record.ts        payment rows and the payer lock
   pay-errors.ts            /api/pay error codes, shared with the pay page
   pin.ts, rate-limit.ts    demo PIN check, Upstash limits

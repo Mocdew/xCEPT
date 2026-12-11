@@ -851,6 +851,25 @@ strong {
 .pair__meta .mono {
   font-size: var(--t-13);
 }
+/* The proof's first beat: found on-chain a moment after the claim lands */
+.pair__proof[data-state="finding"] .pair__title {
+  color: var(--mute);
+}
+.pair__finding--title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.pair__finding--title::before {
+  content: "";
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--ink-2);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
 
 /* ---------- Ledger ---------- */
 .ledger__head {
@@ -966,6 +985,13 @@ strong {
 }
 .tx-finding {
   color: var(--faint);
+}
+.status--finding {
+  color: var(--mute);
+}
+/* A row that just landed */
+.table tr.is-new {
+  animation: landed 2.8s var(--ease);
 }
 
 /* Dashed border means "empty" */
@@ -1140,6 +1166,7 @@ strong {
   background: radial-gradient(80% 70% at 50% 42%, #ffffff 0%, var(--bg) 75%);
 }
 .counter__idle,
+.counter__paid,
 .counter__lock {
   display: grid;
   justify-items: center;
@@ -1163,6 +1190,35 @@ strong {
   border-radius: 24px;
   background: #fff;
   box-shadow: var(--sh-2);
+}
+.counter__badge {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+}
+.counter__badge .ic {
+  width: 28px;
+  height: 28px;
+  stroke-width: 2.2;
+}
+.counter__claim {
+  font-size: 4.5rem;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.counter__claim span {
+  color: var(--accent);
+}
+.counter__paid .proof {
+  margin-top: 8px;
+  font-size: var(--t-14);
 }
 .counter__locktitle {
   font-size: var(--t-22);
@@ -1344,6 +1400,9 @@ strong {
   .pair__proof {
     border-left: 0;
     border-top: 1px solid var(--line);
+  }
+  .counter__claim {
+    font-size: 3rem;
   }
 }
 @container merchant (max-width: 380px) {
@@ -2018,6 +2077,14 @@ strong {
 }
 .rise--late {
   animation-delay: 140ms;
+}
+@keyframes landed {
+  from {
+    background-color: var(--accent-tint);
+  }
+  to {
+    background-color: transparent;
+  }
 }
 @keyframes spin {
   to {
