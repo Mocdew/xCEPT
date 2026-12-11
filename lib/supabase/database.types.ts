@@ -78,7 +78,29 @@ export type Database = {
     Functions: {
       get_public_merchant: {
         Args: { merchant_id: string };
-        Returns: { id: string; name: string }[];
+        Returns: { id: string; name: string; area: string | null; has_wallet: boolean }[];
+      };
+      get_public_receipt: {
+        Args: { payment_id: string };
+        Returns: {
+          id: string;
+          number: number;
+          merchant_id: string;
+          merchant_name: string;
+          amount_kobo: number;
+          tx_hash: string;
+          block_number: number;
+          created_at: string;
+          confirmed_at: string;
+        }[];
+      };
+      acquire_payer_lock: {
+        Args: { holder: string; ttl_seconds: number };
+        Returns: boolean;
+      };
+      release_payer_lock: {
+        Args: { holder: string };
+        Returns: undefined;
       };
     };
     Enums: Record<never, never>;
@@ -87,3 +109,4 @@ export type Database = {
 };
 
 export type MerchantRow = Database["public"]["Tables"]["merchants"]["Row"];
+export type PaymentRecord = Database["public"]["Tables"]["payments"]["Row"];

@@ -4,9 +4,11 @@ import {
   formatAge,
   formatClock,
   formatConfirmDuration,
+  formatDateTime,
   formatInteger,
   formatNairaKobo,
   formatNairaUnits,
+  formatNairaWhole,
   formatPaymentNo,
   formatWholeNaira,
   lagosDayStart,
@@ -124,5 +126,17 @@ describe("lagosDayStart", () => {
   it("rolls over at Lagos midnight, not UTC midnight", () => {
     expect(lagosDayStart(new Date("2026-12-11T22:59:59Z"))).toBe("2026-12-10T23:00:00.000Z");
     expect(lagosDayStart(new Date("2026-12-11T23:00:00Z"))).toBe("2026-12-11T23:00:00.000Z");
+  });
+});
+
+describe("formatDateTime and formatNairaWhole", () => {
+  it("writes the receipt time in Lagos", () => {
+    expect(formatDateTime("2026-12-11T13:43:05Z")).toBe("11 Dec 2026, 2:43 PM");
+    expect(formatDateTime("2026-12-31T23:30:00Z")).toBe("1 Jan 2027, 12:30 AM");
+  });
+
+  it("groups whole naira", () => {
+    expect(formatNairaWhole(0)).toBe("₦0");
+    expect(formatNairaWhole(12500)).toBe("₦12,500");
   });
 });

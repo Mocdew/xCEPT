@@ -65,6 +65,24 @@ export function formatClock(at: Date | string): string {
   return CLOCK.format(new Date(at));
 }
 
+const DATE = new Intl.DateTimeFormat("en-GB", {
+  timeZone: TIME_ZONE,
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+/** "11 Dec 2026, 2:43 PM", in Lagos time: the receipt's time row. */
+export function formatDateTime(at: Date | string): string {
+  const d = new Date(at);
+  return `${DATE.format(d)}, ${CLOCK.format(d)}`;
+}
+
+/** Whole naira typed on the keypad → "₦1,250". */
+export function formatNairaWhole(naira: number): string {
+  return `₦${GROUPED.format(naira)}`;
+}
+
 /**
  * How long a payment took from request to confirmed receipt: "0.4s", "8.3s",
  * "12s", "1m 05s". Null when either time is missing or out of order.

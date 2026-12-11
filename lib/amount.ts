@@ -8,8 +8,33 @@ import { z } from "zod";
 const DECIMAL_NAIRA = /^(0|[1-9]\d{0,11})(\.\d{1,2})?$/;
 
 /** Naira → kobo as a bigint, without ever going through `Number`. */
-function toKobo(naira: string): bigint {
+export function toKobo(naira: string): bigint {
   return parseUnits(naira, 2);
+}
+
+function checkMax(maxNaira: string): bigint {
+  if (!DECIMAL_NAIRA.test(maxNaira)) {
+    throw new Error("MAX_AMOUNT_NAIRA must be a plain decimal number of naira");
+  }
+  return toKobo(maxNaira);
+}
+
+/**
+ * Schema for an amount's format alone: a decimal string of naira, more than 0,
+ * at most 2 decimal places. The cap is checked separately (`isOverCap`), so
+ * `POST /api/pay` can answer "over the cap" as its own state.
+ */
+export const nairaSchema = z
+  .string({ error: "Amount must be a string, e.g. \"100\" or \"99.50\"" })
+  .regex(DECIMAL_NAIRA, {
+    error: "Amount must be a plain number with at most 2 decimal places",
+    abort: true,
+  })
+  .refine((s) => toKobo(s) > BigInt(0), { error: "Amount must be more than 0" });
+
+/** True when an amount already validated by `nairaSchema` is above `maxNaira`. */
+export function isOverCap(amount: string, maxNaira: string): boolean {
+  return toKobo(amount) > checkMax(maxNaira);
 }
 
 /**
@@ -20,10 +45,7 @@ function toKobo(naira: string): bigint {
  * stays in integer kobo too.
  */
 export function amountSchema(maxNaira: string) {
-  if (!DECIMAL_NAIRA.test(maxNaira)) {
-    throw new Error("MAX_AMOUNT_NAIRA must be a plain decimal number of naira");
-  }
-  const maxKobo = toKobo(maxNaira);
+  const maxKobo = checkMax(maxNaira);
 
   return z
     .string({ error: "Amount must be a string, e.g. \"100\" or \"99.50\"" })
@@ -45,7 +67,29 @@ export const merchantIdSchema = z
   .toLowerCase()
   .pipe(z.uuid({ error: "merchantId must be a merchant id (a UUID)" }));
 
-/** Request body for `POST /api/pay`: `{ merchantId, amount }`. */
-export function payBodySchema(maxNaira: string) {
-  return z.object({ merchantId: merchantIdSchema, amount: amountSchema(maxNaira) });
-}
+/**
+ * One payment attempt's key, made once in the browser (a UUID) and sent again
+ * on a retry, so a repeat never pays twice. The database allows 8–200 chars.
+ */
+export const idempotencyKeySchema = z
+  .string({ error: "idempotencyKey must be a string" })
+  .regex(/^[A-Za-z0-9_-]{8,200}$/, {
+    error: "idempotencyKey must be 8 to 200 letters, digits, - or _",
+  });
+
+/** The demo PIN as typed: exactly four digits. Whether it's right is checked later. */
+export const pinSchema = z
+  .string({ error: "pin must be a string" })
+  .regex(/^\d{4}$/, { error: "pin must be four digits" });
+
+/**
+ * Request body for `POST /api/pay`: `{ merchantId, amount, pin, idempotencyKey }`.
+ * The cap is not part of it; see `isOverCap`.
+ */
+export const payRequestSchema = z.object({
+  merchantId: merchantIdSchema,
+  amount: nairaSchema,
+  pin: pinSchema,
+  idempotencyKey: idempotencyKeySchema,
+});
+export type PayRequest = z.infer<typeof payRequestSchema>;

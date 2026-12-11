@@ -2,14 +2,20 @@
 
 The database lives in your Supabase project. This folder holds the SQL that sets it up; the app never changes the schema itself.
 
-## Apply the migration
+## Apply the migrations
+
+Run the two files in [`migrations/`](migrations/) in order, each the same way:
 
 1. Open your project at [supabase.com/dashboard](https://supabase.com/dashboard).
 2. Go to **SQL Editor → New query**.
-3. Open [`migrations/20261211120000_merchants_and_payments.sql`](migrations/20261211120000_merchants_and_payments.sql), copy the whole file, paste it into the editor and click **Run**.
-4. You should see "Success. No rows returned". In **Table Editor** you now have `merchants` and `payments`, each marked **RLS enabled**.
+3. Open the file, copy all of it, paste it into the editor and click **Run**:
+   1. [`20261211120000_merchants_and_payments.sql`](migrations/20261211120000_merchants_and_payments.sql): tables, row-level security, sign-up trigger (phase 3).
+   2. [`20261211150000_customer_flow.sql`](migrations/20261211150000_customer_flow.sql): the pay page and receipt lookups, and the payer lock (phase 5).
+4. You should see "Success. No rows returned". In **Table Editor** you now have `merchants`, `payments` and `payer_lock`, each marked **RLS enabled**.
 
-The file is safe to run again: it skips or replaces what already exists, and it never deletes rows.
+Both files are safe to run again, in either order: they skip or replace what already exists, and never delete rows.
+
+If you ran only the first file, the pay page says "Payments aren't working right now", and the server log names the second file.
 
 ### What it creates
 
@@ -18,7 +24,9 @@ The file is safe to run again: it skips or replaces what already exists, and it 
 | `merchants` | One row per merchant: `name`, `area`, `wallet_address` (null until the merchant connects MetaMask on the dashboard). |
 | `payments` | Test cNGN payments in kobo (`amount_kobo`), with `status` `pending` / `confirmed` / `failed`, `tx_hash`, `block_number` and a unique `idempotency_key`. `number` is the "No. 0459" shown in the ledger. |
 | Row-level security | A signed-in merchant reads and updates only their own row, and only `name`, `area` and `wallet_address`. They read only their own payments. Nobody but the server (secret key) can insert or change payments. |
-| `get_public_merchant(id)` | Returns only `id` and `name`, for the public pay page. |
+| `get_public_merchant(id)` | Returns only `id`, `name`, `area` and `has_wallet` (true or false, never the address), for the public pay page. |
+| `get_public_receipt(id)` | Returns one **confirmed** payment's receipt fields (number, amount, merchant name, hash, block, times) for `/r/{id}`. Pending and failed payments return nothing. |
+| `payer_lock`, `acquire_payer_lock`, `release_payer_lock` | A single-row lease so only one payment signs with the Demo payer at a time, across every server instance. Only the secret key can call them. A lease runs out after 75 s if its holder dies. |
 | `on_auth_user_created` trigger | Creates the merchant row when a user signs up. The shop name comes from the user's metadata `name` (or `shop_name`), the area from `area`; without them the part of the email before the @ is used. |
 | Realtime | Adds `payments` to the `supabase_realtime` publication for the live dashboard (phase 6). |
 
@@ -49,7 +57,7 @@ The app has no sign-up page; you add merchants yourself (below), and **Add user*
 
 ### The merchant's wallet
 
-`POST /api/pay` sends test cNGN to the merchant's saved `wallet_address` and answers 409 while it's empty. The dashboard saves it when the merchant clicks **Connect MetaMask** (or **Use this account instead** later). To set or reset it by hand, paste a MetaMask address you own (not the Demo payer), or `null` to clear it:
+`POST /api/pay` sends test cNGN to the merchant's saved `wallet_address`; while it's empty the pay page says the shop can't take payments yet. The dashboard saves it when the merchant clicks **Connect MetaMask** (or **Use this account instead** later). To set or reset it by hand, paste a MetaMask address you own (not the Demo payer), or `null` to clear it:
 
 ```sql
 update public.merchants

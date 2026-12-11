@@ -90,3 +90,29 @@ export function InfoIcon({ className = "ic" }: { className?: string }) {
     </svg>
   );
 }
+
+export function BackIcon({ className = "ic" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M12.25 4.75 7 10l5.25 5.25" />
+    </svg>
+  );
+}
+
+export function DeleteIcon({ className = "ic" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M7.4 5h8.1A1.5 1.5 0 0 1 17 6.5v7a1.5 1.5 0 0 1-1.5 1.5H7.4L3 10z" />
+      <path d="m9.75 8 4 4m0-4-4 4" />
+    </svg>
+  );
+}
+
+export function CopyIcon({ className = "ic" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 20 20" aria-hidden="true">
+      <rect x="7.25" y="7.25" width="8.5" height="8.5" rx="1.75" />
+      <path d="M12.75 7.25V6a1.75 1.75 0 0 0-1.75-1.75H6A1.75 1.75 0 0 0 4.25 6v5A1.75 1.75 0 0 0 6 12.75h1.25" />
+    </svg>
+  );
+}

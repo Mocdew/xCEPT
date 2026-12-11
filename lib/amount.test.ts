@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { amountSchema, payBodySchema } from "./amount";
+import { amountSchema, isOverCap, nairaSchema, payRequestSchema } from "./amount";
 
 const schema = amountSchema("500");
 const ok = (v: unknown) => schema.safeParse(v).success;
@@ -52,28 +52,63 @@ describe("amountSchema", () => {
   });
 });
 
-describe("payBodySchema", () => {
-  const body = payBodySchema("500");
+describe("payRequestSchema", () => {
   const merchantId = "1279a95a-e79b-4737-adc0-fa3828ce0b13";
+  const idempotencyKey = "6f1c2a9e-1b2c-4d5e-8f90-123456789abc";
+  const ok = { merchantId, amount: "100", pin: "1234", idempotencyKey };
 
-  it("parses { merchantId, amount }", () => {
-    expect(body.parse({ merchantId, amount: "100" })).toEqual({ merchantId, amount: "100" });
+  it("parses { merchantId, amount, pin, idempotencyKey }", () => {
+    expect(payRequestSchema.parse(ok)).toEqual(ok);
   });
 
   it("normalises the merchant id to lower case", () => {
-    expect(body.parse({ merchantId: merchantId.toUpperCase(), amount: "1" }).merchantId).toBe(
+    expect(payRequestSchema.parse({ ...ok, merchantId: merchantId.toUpperCase() }).merchantId).toBe(
       merchantId,
     );
   });
 
-  it("rejects a missing amount", () => {
-    expect(body.safeParse({ merchantId }).success).toBe(false);
+  it("leaves the cap to isOverCap", () => {
+    expect(payRequestSchema.safeParse({ ...ok, amount: "750" }).success).toBe(true);
   });
 
-  it.each([undefined, "", "mama-t", "1279a95a-e79b-4737-adc0", 42])(
-    "rejects merchantId %s",
-    (id) => {
-      expect(body.safeParse({ merchantId: id, amount: "100" }).success).toBe(false);
-    },
-  );
+  it.each([
+    ["merchantId", undefined],
+    ["merchantId", "mama-t"],
+    ["merchantId", 42],
+    ["amount", undefined],
+    ["amount", 100],
+    ["amount", "0"],
+    ["amount", "1e3"],
+    ["pin", undefined],
+    ["pin", 1234],
+    ["pin", "123"],
+    ["pin", "12345"],
+    ["pin", "12a4"],
+    ["idempotencyKey", undefined],
+    ["idempotencyKey", "short"],
+    ["idempotencyKey", "has spaces in it"],
+    ["idempotencyKey", "x".repeat(201)],
+  ])("rejects %s = %s", (field, value) => {
+    expect(payRequestSchema.safeParse({ ...ok, [field]: value }).success).toBe(false);
+  });
+});
+
+describe("nairaSchema and isOverCap", () => {
+  it.each(["1", "99.5", "500", "500.00", "750"])("accepts the format of %s", (amount) => {
+    expect(nairaSchema.safeParse(amount).success).toBe(true);
+  });
+
+  it.each([
+    ["500", false],
+    ["500.00", false],
+    ["500.01", true],
+    ["501", true],
+    ["100", false],
+  ])("%s over a ₦500 cap: %s", (amount, over) => {
+    expect(isOverCap(amount, "500")).toBe(over);
+  });
+
+  it("refuses a malformed cap", () => {
+    expect(() => isOverCap("1", "5e2")).toThrow();
+  });
 });

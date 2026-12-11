@@ -112,23 +112,28 @@ create policy "Merchants read their own payments"
 -- the server, with the secret key (service_role, which bypasses RLS), writes them.
 
 -- ---------------------------------------------------------------------------
--- Public read for the pay page: only id and name, one merchant at a time.
+-- Public read for the pay page: one merchant at a time, safe fields only.
+-- Phase 5 widened it to (id, name, area, has_wallet). It is defined the same
+-- way in 20261211150000_customer_flow.sql, so the two files can be re-run in
+-- either order: a return type can't change in place, hence drop then create.
 -- ---------------------------------------------------------------------------
 
-create or replace function public.get_public_merchant(merchant_id uuid)
-returns table (id uuid, name text)
+drop function if exists public.get_public_merchant(uuid);
+
+create function public.get_public_merchant(merchant_id uuid)
+returns table (id uuid, name text, area text, has_wallet boolean)
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select m.id, m.name
+  select m.id, m.name, m.area, m.wallet_address is not null
   from public.merchants m
   where m.id = merchant_id;
 $$;
 
 comment on function public.get_public_merchant(uuid) is
-  'Pay page lookup: the merchant''s id and name only. Never exposes owner or wallet.';
+  'Pay page lookup: id, name, area and whether a wallet is saved. Never exposes owner or the wallet address.';
 
 revoke all on function public.get_public_merchant(uuid) from public;
 grant execute on function public.get_public_merchant(uuid) to anon, authenticated, service_role;

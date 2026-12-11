@@ -1,22 +1,80 @@
-import { BaseError, parseUnits, WaitForTransactionReceiptTimeoutError } from "viem";
+import { after } from "next/server";
+import {
+  BaseError,
+  encodeFunctionData,
+  keccak256,
+  parseUnits,
+  TransactionReceiptNotFoundError,
+  type Address,
+  type Hex,
+} from "viem";
 
-import { payBodySchema } from "@/lib/amount";
+import { isOverCap, payRequestSchema, toKobo, type PayRequest } from "@/lib/amount";
 import { ConfigError, EXPLORER_TX_URL, erc20Abi, getChain } from "@/lib/chain";
+import { formatConfirmDuration } from "@/lib/format";
+import {
+  NDJSON,
+  PAY_ERRORS,
+  type PayErrorBody,
+  type PayErrorCode,
+  type PayEvent,
+  type PaySuccessBody,
+} from "@/lib/pay-errors";
 import { findPayee, type PayeeLookup } from "@/lib/payee";
-import { getAdminClient } from "@/lib/supabase/admin";
+import {
+  acquirePayerLock,
+  findPaymentByKey,
+  insertPendingPayment,
+  markConfirmed,
+  markFailed,
+  recordHash,
+  releasePayerLock,
+} from "@/lib/payment-record";
+import { pinMatches, readDemoPin } from "@/lib/pin";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { getAdminClient, type AdminClient } from "@/lib/supabase/admin";
+import type { PaymentRecord } from "@/lib/supabase/database.types";
 import { SupabaseConfigError } from "@/lib/supabase/env";
 
-// Sending plus waiting for one BSC Testnet block normally takes a few seconds;
-// leave room for a slow RPC before the platform cuts the request off.
+// Waiting for the lock, sending and one BSC Testnet block normally take a few
+// seconds; leave room for a slow RPC before the platform cuts the request off.
 export const maxDuration = 60;
 
-const RECEIPT_TIMEOUT_MS = 45_000;
+/** Everything must be finished by then, inside maxDuration. */
+const BUDGET_MS = 55_000;
+/** How long a payment waits for the one before it to finish. */
+const LOCK_WAIT_MS = 15_000;
+/** Never wait less than this for a receipt once something is sent. */
+const MIN_RECEIPT_WAIT_MS = 5_000;
+const RECEIPT_POLL_MS = 500;
 
-function json(body: unknown, status = 200) {
-  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+type Chain = ReturnType<typeof getChain>;
+
+type Outcome =
+  | ({ kind: "confirmed"; blockNumber: string; confirmedIn: string | null } & PaySuccessBody)
+  | ({ kind: "error" } & PayErrorBody);
+
+const NO_STORE = { "Cache-Control": "no-store" };
+
+function fail(code: PayErrorCode, extra: Omit<PayErrorBody, "code" | "error"> = {}): Outcome {
+  return { kind: "error", code, error: PAY_ERRORS[code].message, ...extra };
 }
 
-/** Log an error by name and short message only: never the request body, env or key. */
+function errorResponse(code: PayErrorCode, extra: Omit<PayErrorBody, "code" | "error"> = {}, headers = {}) {
+  const body: PayErrorBody = { code, error: PAY_ERRORS[code].message, ...extra };
+  return Response.json(body, { status: PAY_ERRORS[code].status, headers: { ...NO_STORE, ...headers } });
+}
+
+function outcomeResponse(outcome: Outcome) {
+  if (outcome.kind === "confirmed") {
+    const body: PaySuccessBody = { paymentId: outcome.paymentId, hash: outcome.hash, explorer: outcome.explorer };
+    return Response.json(body, { headers: NO_STORE });
+  }
+  const { paymentId, hash, explorer } = outcome;
+  return errorResponse(outcome.code, { paymentId, hash, explorer });
+}
+
+/** Log an error by stage, name and short message only: never the body, the PIN, env or keys. */
 function logError(stage: string, err: unknown) {
   if (err instanceof BaseError) {
     console.error(`[api/pay] ${stage}: ${err.name}: ${err.shortMessage}`);
@@ -27,139 +85,401 @@ function logError(stage: string, err: unknown) {
   }
 }
 
+const explorerUrl = (hash: string) => `${EXPLORER_TX_URL}${hash}`;
+
 /**
- * Send `amount` naira of test cNGN from the Demo payer wallet to the wallet
- * the merchant `merchantId` saved, and answer only once the transfer is
+ * Send `amount` naira of test cNGN from the Demo payer wallet to the merchant
+ * `merchantId`'s saved wallet, and report success only once the transfer is
  * confirmed on chain.
  *
- * 400 bad body · 404 unknown merchant · 409 merchant has no wallet yet ·
- * 500 server misconfigured · 502/503/504 chain or database trouble.
+ * Body: `{ merchantId, amount, pin, idempotencyKey }`. In order: validate,
+ * rate-limit the visitor, check the demo PIN (constant time), check the cap,
+ * look up the merchant, answer a repeated key from its payment, check the demo
+ * wallet, record a `pending` payment, take the payer lock, sign, save the hash,
+ * send, wait for the receipt, then mark the payment `confirmed` or `failed`.
  *
- * TODO(phase 5): before anything else, check the customer's PIN against
- * DEMO_PIN, rate-limit per IP with Upstash, insert a `pending` payment row
- * first, and take a single-flight lock so two requests can't spend the same
- * balance or nonce at once. Then update the row to `confirmed` / `failed`.
+ * Answers `{ paymentId, hash, explorer }` on success, or `{ code, error }` with
+ * the status in lib/pay-errors.ts. With `Accept: application/x-ndjson` a new
+ * payment answers 200 with a stream of PayEvent lines instead (accepted, sent,
+ * then confirmed or error), so the pay screen can show each step as it happens.
  */
 export async function POST(request: Request) {
-  // 1. Parse and validate the body. Never log it.
-  let body: unknown;
+  const started = Date.now();
+
+  // 1. Parse and validate. Never log the body: it carries the PIN.
+  let raw: unknown;
   try {
-    body = await request.json();
+    raw = await request.json();
   } catch {
-    return json({ error: 'Body must be JSON like {"merchantId":"…","amount":"100"}' }, 400);
+    return errorResponse("INVALID_REQUEST");
+  }
+  const parsed = payRequestSchema.safeParse(raw);
+  if (!parsed.success) return errorResponse("INVALID_REQUEST");
+  const input = parsed.data;
+
+  // 2. Rate limit, per visitor. Every attempt counts, wrong PINs included.
+  const limit = await checkRateLimit(request.headers);
+  if (limit.kind === "limited") {
+    return errorResponse("RATE_LIMITED", {}, { "Retry-After": String(limit.retryAfterSeconds) });
+  }
+  if (limit.kind === "unavailable") {
+    console.error("[api/pay] rate limit: Upstash unavailable");
+    return errorResponse("RATE_LIMIT_UNAVAILABLE");
+  }
+  if (limit.kind === "misconfigured") {
+    console.error("[api/pay] config: UPSTASH_REDIS_REST_URL or UPSTASH_REDIS_REST_TOKEN is not set");
+    return errorResponse("MISCONFIGURED");
   }
 
-  const maxNaira = process.env.MAX_AMOUNT_NAIRA?.trim() || "500";
-  let parsed;
+  // 3. The demo PIN.
+  let demoPin: string;
   try {
-    parsed = payBodySchema(maxNaira).safeParse(body);
+    demoPin = readDemoPin();
   } catch (err) {
     logError("config", err);
-    return json({ error: "Server is misconfigured" }, 500);
+    return errorResponse("MISCONFIGURED");
   }
-  if (!parsed.success) {
-    return json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, 400);
-  }
-  const { merchantId, amount } = parsed.data;
+  if (!pinMatches(input.pin, demoPin)) return errorResponse("WRONG_PIN");
 
-  // 2. The merchant to pay: their saved wallet, read with the secret key.
+  // 4. The cap.
+  const maxNaira = process.env.MAX_AMOUNT_NAIRA?.trim() || "500";
+  try {
+    if (isOverCap(input.amount, maxNaira)) return errorResponse("OVER_CAP");
+  } catch (err) {
+    logError("config", err);
+    return errorResponse("MISCONFIGURED");
+  }
+
+  // 5. The merchant to pay: their saved wallet, read with the secret key.
+  let admin: AdminClient;
   let payee: PayeeLookup;
   try {
-    payee = await findPayee(getAdminClient(), merchantId);
+    admin = getAdminClient();
+    payee = await findPayee(admin, input.merchantId);
   } catch (err) {
     logError("merchant", err);
-    if (err instanceof SupabaseConfigError) {
-      return json({ error: "Server is misconfigured" }, 500);
-    }
-    return json({ error: "Could not look up the merchant, try again" }, 502);
+    if (err instanceof SupabaseConfigError) return errorResponse("MISCONFIGURED");
+    return errorResponse("DB_UNAVAILABLE");
   }
-  if (payee.kind === "not_found") {
-    return json({ error: "Unknown merchant" }, 404);
-  }
-  if (payee.kind === "no_wallet") {
-    return json({ error: "This merchant hasn't connected a wallet yet" }, 409);
-  }
-  const merchant = payee.walletAddress;
+  if (payee.kind === "not_found") return errorResponse("UNKNOWN_MERCHANT");
+  if (payee.kind === "no_wallet") return errorResponse("NO_WALLET");
+  const to = payee.walletAddress;
 
-  // 3. Chain setup.
-  let chain: ReturnType<typeof getChain>;
+  let chain: Chain;
   try {
     chain = getChain();
   } catch (err) {
-    if (err instanceof ConfigError) logError("config", err);
-    else logError("config", new Error("chain setup failed"));
-    return json({ error: "Server is misconfigured" }, 500);
+    logError("config", err instanceof ConfigError ? err : new Error("chain setup failed"));
+    return errorResponse("MISCONFIGURED");
   }
-  const { account, token, decimals, publicClient, walletClient } = chain;
-  const value = parseUnits(amount, decimals);
+  const value = parseUnits(input.amount, chain.decimals);
+  const amountKobo = Number(toKobo(input.amount)); // at most the cap: a small integer
 
-  // 4. Make sure the demo wallet can pay: enough cNGN and enough tBNB for gas.
-  let gas: bigint;
+  // A repeated key gets the first attempt's result, whatever the wallet holds now.
+  let existing: PaymentRecord | null;
   try {
-    const [cngn, tbnb] = await Promise.all([
-      publicClient.readContract({
-        address: token,
-        abi: erc20Abi,
-        functionName: "balanceOf",
-        args: [account.address],
-      }),
-      publicClient.getBalance({ address: account.address }),
-    ]);
-    if (cngn < value || tbnb === BigInt(0)) {
-      return json({ error: "Demo wallet empty" }, 503);
-    }
+    existing = await findPaymentByKey(admin, input.idempotencyKey);
+  } catch (err) {
+    logError("payment", err);
+    return errorResponse("DB_UNAVAILABLE");
+  }
+  if (existing) return outcomeResponse(await resumePayment(admin, chain, existing, input, amountKobo));
 
-    const { request: simulated } = await publicClient.simulateContract({
+  // 6. Can the demo wallet cover it (test cNGN, and tBNB for gas)?
+  try {
+    const check = await checkPayer(chain, to, value);
+    if (!check.ok) return errorResponse("DEMO_WALLET_EMPTY");
+  } catch (err) {
+    logError("preflight", err);
+    return errorResponse("CHAIN_UNAVAILABLE");
+  }
+
+  // 7. Record the payment as pending before anything is signed.
+  let payment: PaymentRecord;
+  try {
+    const inserted = await insertPendingPayment(admin, {
+      merchantId: input.merchantId,
+      amountKobo,
+      idempotencyKey: input.idempotencyKey,
+    });
+    if (inserted.kind === "duplicate") {
+      return outcomeResponse(await resumePayment(admin, chain, inserted.payment, input, amountKobo));
+    }
+    payment = inserted.payment;
+  } catch (err) {
+    logError("record", err);
+    return errorResponse("DB_UNAVAILABLE");
+  }
+
+  // 8–10 run in sendPayment. Plain JSON waits for the outcome; the stream
+  // reports each step. Either way the work finishes even if the visitor leaves.
+  const run = (emit: (event: PayEvent) => void) =>
+    sendPayment({ admin, chain, payment, to, value, started, emit });
+
+  if (!(request.headers.get("accept") ?? "").includes(NDJSON)) {
+    return outcomeResponse(await run(() => {}));
+  }
+
+  const encoder = new TextEncoder();
+  let work: Promise<void> | undefined;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      let open = true;
+      const emit = (event: PayEvent) => {
+        if (!open) return;
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        } catch {
+          open = false; // the visitor went away; keep paying, stop writing
+        }
+      };
+      emit({ type: "accepted", paymentId: payment.id });
+      work = run(emit).then((outcome) => {
+        emit(toEvent(outcome));
+        if (open) controller.close();
+      });
+    },
+  });
+  keepAlive(() => work);
+  return new Response(stream, {
+    headers: { ...NO_STORE, "Content-Type": `${NDJSON}; charset=utf-8`, "X-Accel-Buffering": "no" },
+  });
+}
+
+function toEvent(outcome: Outcome): PayEvent {
+  if (outcome.kind === "confirmed") {
+    const { paymentId, hash, explorer, blockNumber, confirmedIn } = outcome;
+    return { type: "confirmed", paymentId, hash, explorer, blockNumber, confirmedIn };
+  }
+  const { code, error, paymentId, hash, explorer } = outcome;
+  return { type: "error", code, error, paymentId, hash, explorer };
+}
+
+/** Ask the platform to let the payment finish even if the visitor disconnects. */
+function keepAlive(task: () => Promise<void> | undefined) {
+  try {
+    after(async () => {
+      await task();
+    });
+  } catch {
+    // Outside a request scope (tests): nothing to extend.
+  }
+}
+
+type CheckResult = { ok: true; gas: bigint } | { ok: false };
+
+/** Enough test cNGN for `value`, and enough tBNB for the transfer's gas. Throws on RPC trouble. */
+async function checkPayer(chain: Chain, to: Address, value: bigint): Promise<CheckResult> {
+  const { account, token, publicClient } = chain;
+  const [cngn, tbnb] = await Promise.all([
+    publicClient.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [account.address] }),
+    publicClient.getBalance({ address: account.address }),
+  ]);
+  if (cngn < value || tbnb === BigInt(0)) return { ok: false };
+
+  const [gas, gasPrice] = await Promise.all([
+    publicClient.estimateContractGas({
       account,
       address: token,
       abi: erc20Abi,
       functionName: "transfer",
-      args: [merchant, value],
-    });
-    const [estimate, gasPrice] = await Promise.all([
-      publicClient.estimateContractGas(simulated),
-      publicClient.getGasPrice(),
-    ]);
-    if (tbnb < estimate * gasPrice) {
-      return json({ error: "Demo wallet empty" }, 503);
+      args: [to, value],
+    }),
+    publicClient.getGasPrice(),
+  ]);
+  if (tbnb < gas * gasPrice) return { ok: false };
+  return { ok: true, gas };
+}
+
+async function markFailedQuietly(admin: AdminClient, paymentId: string) {
+  try {
+    await markFailed(admin, paymentId);
+  } catch (err) {
+    logError("mark failed", err);
+  }
+}
+
+async function confirm(
+  admin: AdminClient,
+  payment: PaymentRecord,
+  hash: string,
+  blockNumber: bigint,
+): Promise<Outcome> {
+  const confirmedAt = new Date();
+  let row: PaymentRecord;
+  try {
+    row = await markConfirmed(admin, payment.id, { hash, blockNumber, confirmedAt });
+  } catch (err) {
+    // The transfer confirmed but the record didn't update. Don't call it a
+    // success the receipt can't show; a retry with the same key fixes the row.
+    logError("mark confirmed", err);
+    return fail("DB_UNAVAILABLE", { paymentId: payment.id, hash, explorer: explorerUrl(hash) });
+  }
+  return {
+    kind: "confirmed",
+    paymentId: row.id,
+    hash,
+    explorer: explorerUrl(hash),
+    blockNumber: blockNumber.toString(),
+    confirmedIn: formatConfirmDuration(row.created_at, row.confirmed_at),
+  };
+}
+
+/** 8–10: lock, re-check, sign, record the hash, send, wait, settle the row. */
+async function sendPayment(args: {
+  admin: AdminClient;
+  chain: Chain;
+  payment: PaymentRecord;
+  to: Address;
+  value: bigint;
+  started: number;
+  emit: (event: PayEvent) => void;
+}): Promise<Outcome> {
+  const { admin, chain, payment, to, value, started, emit } = args;
+  const { account, token, publicClient, walletClient } = chain;
+  const paymentId = payment.id;
+
+  // 8. One payment signs at a time, across every server instance.
+  let locked: boolean;
+  try {
+    locked = await acquirePayerLock(admin, paymentId, LOCK_WAIT_MS);
+  } catch (err) {
+    logError("lock", err);
+    await markFailedQuietly(admin, paymentId);
+    return fail("DB_UNAVAILABLE", { paymentId });
+  }
+  if (!locked) {
+    await markFailedQuietly(admin, paymentId);
+    return fail("BUSY", { paymentId });
+  }
+
+  try {
+    // The payment before this one may have spent what we checked earlier.
+    let check: CheckResult;
+    try {
+      check = await checkPayer(chain, to, value);
+    } catch (err) {
+      logError("preflight", err);
+      await markFailedQuietly(admin, paymentId);
+      return fail("CHAIN_UNAVAILABLE", { paymentId });
     }
-    gas = estimate;
-  } catch (err) {
-    logError("preflight", err);
-    return json({ error: "Could not reach BSC Testnet, try again" }, 502);
-  }
+    if (!check.ok) {
+      await markFailedQuietly(admin, paymentId);
+      return fail("DEMO_WALLET_EMPTY", { paymentId });
+    }
 
-  // 5. Send, then wait for the receipt. Success only after it confirms.
-  let hash: `0x${string}`;
-  try {
-    hash = await walletClient.writeContract({
-      address: token,
-      abi: erc20Abi,
-      functionName: "transfer",
-      args: [merchant, value],
-      gas,
-    });
-  } catch (err) {
-    logError("send", err);
-    return json({ error: "Transfer could not be sent" }, 502);
-  }
-  const explorer = `${EXPLORER_TX_URL}${hash}`;
+    // 9. Sign first, so the hash is on record before anything is broadcast.
+    let signed: Hex;
+    try {
+      const prepared = await walletClient.prepareTransactionRequest({
+        account,
+        to: token,
+        data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, value] }),
+        gas: check.gas,
+      });
+      signed = await walletClient.signTransaction(prepared);
+    } catch (err) {
+      logError("sign", err);
+      await markFailedQuietly(admin, paymentId);
+      return fail("TX_FAILED", { paymentId });
+    }
+    const hash = keccak256(signed);
 
-  try {
-    const receipt = await publicClient.waitForTransactionReceipt({
+    try {
+      await recordHash(admin, paymentId, hash);
+    } catch (err) {
+      logError("record hash", err);
+      await markFailedQuietly(admin, paymentId);
+      return fail("DB_UNAVAILABLE", { paymentId });
+    }
+
+    try {
+      await publicClient.sendRawTransaction({ serializedTransaction: signed });
+    } catch (err) {
+      logError("send", err);
+      // A node can take the transaction and still error (a dropped reply).
+      // Only call it not sent if the network has never heard of it.
+      const seen = await publicClient.getTransaction({ hash }).then(
+        () => true,
+        () => false,
+      );
+      if (!seen) {
+        await markFailedQuietly(admin, paymentId);
+        return fail("TX_FAILED", { paymentId });
+      }
+    }
+    emit({ type: "sent", paymentId, hash, explorer: explorerUrl(hash) });
+
+    // 10. Success only once the receipt is in.
+    try {
+      const receipt = await publicClient.waitForTransactionReceipt({
+        hash,
+        timeout: Math.max(MIN_RECEIPT_WAIT_MS, started + BUDGET_MS - Date.now()),
+        pollingInterval: RECEIPT_POLL_MS,
+      });
+      if (receipt.status !== "success") {
+        await markFailedQuietly(admin, paymentId);
+        return fail("TX_FAILED", { paymentId, hash, explorer: explorerUrl(hash) });
+      }
+      return await confirm(admin, payment, hash, receipt.blockNumber);
+    } catch (err) {
+      logError("receipt", err);
+      // Sent but not confirmed in time. The row stays pending with its hash;
+      // a retry with the same key checks the chain again.
+      return fail("NOT_CONFIRMED", { paymentId, hash, explorer: explorerUrl(hash) });
+    }
+  } finally {
+    try {
+      await releasePayerLock(admin, paymentId);
+    } catch (err) {
+      // The lease runs out on its own.
+      logError("unlock", err);
+    }
+  }
+}
+
+/** The answer for a payment that already exists under this idempotency key. */
+async function resumePayment(
+  admin: AdminClient,
+  chain: Chain,
+  payment: PaymentRecord,
+  input: PayRequest,
+  amountKobo: number,
+): Promise<Outcome> {
+  if (payment.merchant_id !== input.merchantId || payment.amount_kobo !== amountKobo) {
+    return fail("KEY_REUSED");
+  }
+  const paymentId = payment.id;
+  const hash = payment.tx_hash;
+  const proof = hash ? { hash, explorer: explorerUrl(hash) } : {};
+
+  if (payment.status === "confirmed" && hash) {
+    return {
+      kind: "confirmed",
+      paymentId,
       hash,
-      timeout: RECEIPT_TIMEOUT_MS,
-    });
+      explorer: explorerUrl(hash),
+      blockNumber: String(payment.block_number ?? ""),
+      confirmedIn: formatConfirmDuration(payment.created_at, payment.confirmed_at),
+    };
+  }
+  if (payment.status === "failed") return fail("TX_FAILED", { paymentId, ...proof });
+  // Pending with no hash: the first request is still before its send.
+  if (!hash) return fail("IN_PROGRESS", { paymentId });
+
+  // Pending with a hash: ask the chain how it ended.
+  try {
+    const receipt = await chain.publicClient.getTransactionReceipt({ hash: hash as Hex });
     if (receipt.status !== "success") {
-      return json({ error: "Transfer reverted on chain", hash, explorer }, 502);
+      await markFailedQuietly(admin, paymentId);
+      return fail("TX_FAILED", { paymentId, ...proof });
     }
-    return json({ hash, blockNumber: receipt.blockNumber.toString(), explorer });
+    return await confirm(admin, payment, hash, receipt.blockNumber);
   } catch (err) {
-    logError("receipt", err);
-    if (err instanceof WaitForTransactionReceiptTimeoutError) {
-      // Sent but not confirmed yet: not a success. The hash lets someone check.
-      return json({ error: "Transfer not confirmed yet", hash, explorer }, 504);
+    if (err instanceof TransactionReceiptNotFoundError) {
+      return fail("NOT_CONFIRMED", { paymentId, ...proof });
     }
-    return json({ error: "Could not confirm transfer", hash, explorer }, 502);
+    logError("receipt", err);
+    return fail("CHAIN_UNAVAILABLE", { paymentId, ...proof });
   }
 }
