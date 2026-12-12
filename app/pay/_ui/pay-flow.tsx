@@ -22,6 +22,7 @@ import { BSC_TESTNET_ID } from "@/lib/wallet";
 import { isUnknownChain, isUserRejection } from "@/lib/wallet-errors";
 import { findWallets, walletLabel } from "@/lib/wallet-list";
 
+import { FREE_HOST_NOTE, FreeHostNote } from "../../ui/free-host-note";
 import { DeleteIcon, ExternalIcon, WalletIcon } from "../../ui/icons";
 import { CustomerBar, NoticeScreen } from "./frame";
 
@@ -625,6 +626,7 @@ export function PayFlow({
               </button>
             ))}
           </div>
+          <FreeHostNote className="cfoot__note" text={FREE_HOST_NOTE.pay} />
         </div>
       )}
 
@@ -660,6 +662,7 @@ export function PayFlow({
               </li>
             ))}
           </ol>
+          {route === "wallet" ? <FreeHostNote className="cfoot__note" text={FREE_HOST_NOTE.pay} /> : null}
         </div>
       )}
 

@@ -10,6 +10,7 @@ import { connectErrorMessage, openShopErrorMessage, type FlowMessage } from "@/l
 import { isWalletConnect, walletLabel } from "@/lib/wallet-list";
 import { shopFieldsSchema, signInMessage } from "@/lib/wallet-login";
 
+import { FREE_HOST_NOTE, FreeHostNote } from "../../ui/free-host-note";
 import { WalletIcon } from "../../ui/icons";
 import { openShop } from "../actions";
 import { FlowNote, WalletChoices } from "../_ui/balance";
@@ -134,6 +135,7 @@ export function SignInScreen({ tab }: { tab: Tab }) {
         <p className="signin__note">
           Demo: nothing is saved in this browser. Leave or reload the page and you sign in again.
         </p>
+        <FreeHostNote className="signin__note" text={FREE_HOST_NOTE.signIn} />
       </main>
     </div>
   );
