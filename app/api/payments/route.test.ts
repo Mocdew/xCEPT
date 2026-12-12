@@ -5,14 +5,12 @@ import { SupabaseConfigError } from "@/lib/supabase/env";
 vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({ connection: async () => {} }));
 
-let merchantImpl: () => Promise<unknown>;
-vi.mock("@/lib/merchant", () => ({ getDemoMerchant: () => merchantImpl() }));
-
 const getTodaysPaymentRows = vi.fn();
 vi.mock("@/lib/payments", () => ({ getTodaysPaymentRows: (id: string) => getTodaysPaymentRows(id) }));
 
 const { GET } = await import("./route");
 
+const SHOP = "c91068db-7ec1-43a8-81e2-2245c211cf59";
 const ROW = {
   id: "p-1",
   number: 1,
@@ -23,10 +21,11 @@ const ROW = {
   created_at: "2026-12-11T10:00:00Z",
   confirmed_at: "2026-12-11T10:00:01Z",
 };
+const get = (merchant?: string) =>
+  GET(new Request(`http://localhost/api/payments${merchant === undefined ? "" : `?merchant=${merchant}`}`));
 
 describe("GET /api/payments", () => {
   beforeEach(() => {
-    merchantImpl = async () => ({ id: "m-1", name: "Mama T's Kitchen", area: null, walletAddress: null });
     getTodaysPaymentRows.mockResolvedValue([ROW]);
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -35,31 +34,29 @@ describe("GET /api/payments", () => {
     vi.restoreAllMocks();
   });
 
-  it("returns the demo shop's payments for today, uncached", async () => {
-    const res = await GET();
+  it("returns the shop's payments for today, uncached", async () => {
+    const res = await get(SHOP);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    await expect(res.json()).resolves.toEqual({ merchantId: "m-1", rows: [ROW] });
-    expect(getTodaysPaymentRows).toHaveBeenCalledWith("m-1");
+    await expect(res.json()).resolves.toEqual({ merchantId: SHOP, rows: [ROW] });
+    expect(getTodaysPaymentRows).toHaveBeenCalledWith(SHOP);
   });
 
-  it("is 404 when there's no shop", async () => {
-    merchantImpl = async () => null;
-    expect((await GET()).status).toBe(404);
+  it("is 400 without a shop id", async () => {
+    expect((await get()).status).toBe(400);
+    expect((await get("not-a-uuid")).status).toBe(400);
     expect(getTodaysPaymentRows).not.toHaveBeenCalled();
   });
 
   it("is 502 when the database errors, without leaking the error", async () => {
     getTodaysPaymentRows.mockRejectedValue(new Error("Could not load payments: PGRST000"));
-    const res = await GET();
+    const res = await get(SHOP);
     expect(res.status).toBe(502);
     expect(JSON.stringify(await res.json())).not.toMatch(/PGRST/);
   });
 
   it("is 500 when Supabase isn't configured", async () => {
-    merchantImpl = async () => {
-      throw new SupabaseConfigError("SUPABASE_SECRET_KEY");
-    };
-    expect((await GET()).status).toBe(500);
+    getTodaysPaymentRows.mockRejectedValue(new SupabaseConfigError("SUPABASE_SECRET_KEY"));
+    expect((await get(SHOP)).status).toBe(500);
   });
 });

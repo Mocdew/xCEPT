@@ -93,7 +93,7 @@ if (!envOk("PAYER_PRIVATE_KEY") || !isAddress(v("CNGN_TOKEN_ADDRESS"))) {
   }
 }
 
-let demoShop = null; // the oldest merchant: the one the dashboard shows
+let demoShop = null; // a shop with a wallet, to check the pay page with
 
 // ---------- 3. Supabase ----------
 console.log("\nSupabase");
@@ -134,19 +134,18 @@ if (!envOk("NEXT_PUBLIC_SUPABASE_URL") || !envOk("SUPABASE_SECRET_KEY") || !envO
           hasWalletColumn === null ? "migration 2 applied (pay-page lookup not checked: no merchants yet)" : "migration 2 applied (pay page, receipt, payer lock)");
       }
 
-      demoShop = merchants.data[0] ?? null;
+      // Merchants sign in with their wallet, so any shop will do to check the pay page.
+      demoShop = merchants.data.find((m) => m.wallet_address) ?? null;
       if (!demoShop) {
-        report("fail", "no merchant row: the dashboard has no shop to show (see supabase/README.md)");
+        report("warn", "no shop with a wallet yet: open /dashboard, connect MetaMask and sign in to make one");
       } else {
-        report(demoShop.wallet_address ? "ok" : "fail", demoShop.wallet_address
-          ? `the dashboard shows ${demoShop.name}, with a saved wallet`
-          : `the dashboard shows ${demoShop.name}, which has no wallet yet: open the dashboard and Connect MetaMask`);
+        report("ok", `${merchants.data.length} shop(s); checking the pay page with ${demoShop.name}`);
         console.log(`    ${demoShop.id}  ${demoShop.name}`);
-        const payer = envOk("PAYER_PRIVATE_KEY") ? payerAddress() : null;
-        if (payer && demoShop.wallet_address?.toLowerCase() === payer.toLowerCase()) {
-          report("fail", "the shop's wallet is the Demo payer itself: payments would go back to the same wallet and the balance would never rise. Clear wallet_address in Supabase and connect a different MetaMask account");
-        }
-        if (merchants.data.length > 1) report("warn", `${merchants.data.length - 1} other merchant(s) exist; only the oldest is shown`);
+      }
+      const payer = envOk("PAYER_PRIVATE_KEY") ? payerAddress() : null;
+      const selfPaid = payer && merchants.data.find((m) => m.wallet_address?.toLowerCase() === payer.toLowerCase());
+      if (selfPaid) {
+        report("warn", `${selfPaid.name} signed in with the Demo payer wallet itself: its payments go back to the same wallet and the balance never rises. Sign in with a different MetaMask account`);
       }
 
       const pending = await admin.from("payments").select("id", { count: "exact", head: true }).eq("status", "pending");
@@ -196,11 +195,13 @@ if (site.level === "fail") {
   try {
     const res = await get("/dashboard");
     report(res.status === 200 ? "ok" : "fail", `/dashboard answered ${res.status}`);
-    // The live feed: reads the demo shop with the site's own secret key.
-    const feed = await get("/api/payments");
-    report(feed.status === 200 ? "ok" : "fail", feed.status === 200
-      ? "/api/payments answered: the site can read the demo shop"
-      : `/api/payments answered ${feed.status}: check SUPABASE_SECRET_KEY on the site, then redeploy`);
+    // The live feed: reads a shop's payments with the site's own secret key.
+    if (demoShop) {
+      const feed = await get(`/api/payments?merchant=${demoShop.id}`);
+      report(feed.status === 200 ? "ok" : "fail", feed.status === 200
+        ? "/api/payments answered: the site can read shops' payments"
+        : `/api/payments answered ${feed.status}: check SUPABASE_SECRET_KEY on the site, then redeploy`);
+    }
     if (demoShop) {
       // The page a customer's scan opens: uses the site's publishable key.
       const pay = await get(`/pay/${demoShop.id}`);

@@ -8,6 +8,7 @@ import { wagmiConfig } from "@/lib/wagmi";
 
 import { LiveFeedProvider } from "./_live/feed";
 import { ConnectFlowProvider } from "./_wallet/connect-flow";
+import { ShopSessionProvider } from "./_wallet/session";
 
 let browserQueryClient: QueryClient | undefined;
 
@@ -20,17 +21,20 @@ function getQueryClient() {
 
 /**
  * Wallet and data providers for the merchant screens. They sit in the
- * dashboard layout, so MetaMask's connection and a connect in progress carry
- * over between the Payments and Counter display tabs, and so does the live
+ * dashboard layout, so the wallet sign-in (held in memory only), MetaMask's
+ * connection and a connect in progress carry over between the Payments and
+ * Counter display tabs, and so does the live
  * payments feed (a landing that's waiting plays on whichever tab is showing).
  */
 export function Providers({ children }: { children: ReactNode }) {
   return (
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={getQueryClient()}>
-        <ConnectFlowProvider>
-          <LiveFeedProvider>{children}</LiveFeedProvider>
-        </ConnectFlowProvider>
+        <ShopSessionProvider>
+          <ConnectFlowProvider>
+            <LiveFeedProvider>{children}</LiveFeedProvider>
+          </ConnectFlowProvider>
+        </ShopSessionProvider>
       </QueryClientProvider>
     </WagmiProvider>
   );

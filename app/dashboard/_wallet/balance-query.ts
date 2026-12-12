@@ -12,19 +12,19 @@ export class BalanceReadError extends Error {
   }
 }
 
-async function fetchBalance(signal: AbortSignal): Promise<BalanceResponse> {
-  const res = await fetch("/api/balance", { cache: "no-store", signal });
+async function fetchBalance(address: string, signal: AbortSignal): Promise<BalanceResponse> {
+  const res = await fetch(`/api/balance?address=${encodeURIComponent(address)}`, { cache: "no-store", signal });
   if (!res.ok) throw new BalanceReadError(res.status);
   return (await res.json()) as BalanceResponse;
 }
 
-/** The saved address's test cNGN balance, polled from the server. */
+/** The signed-in wallet's test cNGN balance, polled from the server. */
 export function balanceQuery(address: string) {
   return queryOptions({
     queryKey: ["cngn-balance", address.toLowerCase()],
-    queryFn: ({ signal }) => fetchBalance(signal),
+    queryFn: ({ signal }) => fetchBalance(address, signal),
     refetchInterval: BALANCE_REFRESH_MS,
-    // No wallet saved (409) won't fix itself in a second.
-    retry: (failures, err) => !(err instanceof BalanceReadError && err.status === 409) && failures < 1,
+    // A bad address (400) won't fix itself in a second.
+    retry: (failures, err) => !(err instanceof BalanceReadError && err.status === 400) && failures < 1,
   });
 }

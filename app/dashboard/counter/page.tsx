@@ -1,12 +1,8 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 
-import { getDemoMerchant } from "@/lib/merchant";
-import { getSiteUrl, payUrl } from "@/lib/site-url";
+import { getSiteUrl } from "@/lib/site-url";
 
-import { LiveCounter } from "../_live/landing-ui";
-import { CounterSkeleton, NoShop } from "../_ui/shell";
-import { LiveTopbar } from "../_wallet/live";
+import { CounterScreen } from "../_wallet/screens";
 
 export const metadata: Metadata = {
   title: "Counter display · xCEPT",
@@ -15,29 +11,9 @@ export const metadata: Metadata = {
 /**
  * The counter display: the shop's QR code, large, for a till screen or to turn
  * toward the customer. When a payment lands, "₦500.00 received" and its proof
- * take the code's place for 6 seconds.
+ * take the code's place for 6 seconds. Shows the sign-in screen until the
+ * merchant has signed in with their wallet on this page.
  */
 export default function CounterPage() {
-  return (
-    <Suspense fallback={<CounterSkeleton />}>
-      <Counter />
-    </Suspense>
-  );
-}
-
-async function Counter() {
-  const merchant = await getDemoMerchant();
-  if (!merchant) return <NoShop tab="counter" />;
-  const siteUrl = getSiteUrl();
-  return (
-    <div className="app">
-      <LiveTopbar tab="counter" saved={merchant.walletAddress} />
-      <LiveCounter
-        merchantId={merchant.id}
-        merchantName={merchant.name}
-        payUrl={siteUrl ? payUrl(siteUrl, merchant.id) : null}
-        walletAddress={merchant.walletAddress}
-      />
-    </div>
-  );
+  return <CounterScreen siteUrl={getSiteUrl()} />;
 }

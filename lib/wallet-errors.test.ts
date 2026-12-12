@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { NO_METAMASK, connectErrorMessage, saveErrorMessage } from "./wallet-errors";
+import { NO_METAMASK, connectErrorMessage, openShopErrorMessage } from "./wallet-errors";
 
 describe("connectErrorMessage", () => {
   it("is calm when the merchant closes the pop-up", () => {
@@ -35,9 +35,9 @@ describe("connectErrorMessage", () => {
   });
 });
 
-describe("saveErrorMessage", () => {
-  it.each(["invalid", "locked", "no-shop", "failed"] as const)("has a message for %s", (code) => {
-    const m = saveErrorMessage(code);
+describe("openShopErrorMessage", () => {
+  it.each(["invalid", "expired", "signature", "failed"] as const)("has a message for %s", (code) => {
+    const m = openShopErrorMessage(code);
     expect(m.tone).toBe("error");
     expect(m.text.length).toBeGreaterThan(10);
   });

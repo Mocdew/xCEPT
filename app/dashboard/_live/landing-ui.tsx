@@ -8,6 +8,7 @@ import { feedView } from "@/lib/live-payments";
 import type { PaymentRow } from "@/lib/payment-view";
 
 import { CounterView } from "../_ui/counter";
+import { LedgerSkeleton } from "../_ui/shell";
 import { LedgerView, PairView } from "../_ui/payments";
 import { useFeed, useFeedSource } from "./feed";
 
@@ -84,8 +85,9 @@ export function landingFigure(reading: KoboReading | null, counted: number | nul
 }
 
 /**
- * The pair and the ledger, live. The server's first read renders straight
- * away; the feed takes over once it's connected.
+ * The pair and the ledger, live. A server's first read (`initial`), if there
+ * is one, renders straight away; otherwise a skeleton shows until the feed's
+ * first poll answers.
  */
 export function LivePayments({
   merchantId,
@@ -94,17 +96,19 @@ export function LivePayments({
   counterHref,
 }: {
   merchantId: string;
-  initial: PaymentRow[];
+  initial?: PaymentRow[];
   walletSaved: boolean;
   counterHref?: string;
 }) {
   useFeedSource(merchantId, initial);
   const { rows, landing } = useFeed();
   const view = useMemo(
-    () => feedView(rows ? rows.values() : initial, landing, lagosDayStart()),
+    () => feedView(rows ? rows.values() : (initial ?? []), landing, lagosDayStart()),
     [rows, initial, landing],
   );
   const seq = landing.current?.seq ?? 0;
+
+  if (!rows && !initial) return <LedgerSkeleton />;
 
   return (
     <>

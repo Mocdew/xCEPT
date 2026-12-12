@@ -1,57 +1,59 @@
 "use server";
 
-import { refresh } from "next/cache";
+import { isHex, recoverMessageAddress } from "viem";
 
-import { getDemoMerchant } from "@/lib/merchant";
+import { openShopForWallet, type Shop } from "@/lib/merchant";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { parseWalletAddress } from "@/lib/wallet";
-import type { SaveError } from "@/lib/wallet-errors";
+import { parseWalletAddress, sameAddress } from "@/lib/wallet";
+import type { OpenShopError } from "@/lib/wallet-errors";
+import { issuedRecently, shopFieldsSchema, signInMessage } from "@/lib/wallet-login";
 
-export type SaveWalletResult = { ok: true; address: string } | { ok: false; error: SaveError };
+export type OpenShopResult = { ok: true; shop: Shop } | { ok: false; error: OpenShopError };
 
 /**
- * Save the MetaMask account as the demo shop's payout address.
+ * Sign in with a wallet and open its shop.
  *
- * There's no sign-in, so anyone with the link can reach this. It therefore only
- * fills an empty wallet: once one is saved, it can't be changed from the
- * dashboard (clear wallet_address on the merchant in Supabase to set a new
- * one). The address is validated here and again by the table's check
- * constraint. On success the dashboard re-renders with the new address.
+ * Input: `{ address, name, area, issuedAt, signature }`, where `signature` is
+ * MetaMask's personal_sign of signInMessage(...) over those same fields. The
+ * signature is checked here (no RPC: it's recovered locally), so only the
+ * wallet's owner can open or rename its shop.
+ *
+ * Nothing is set in the browser: no cookie, no session. The dashboard keeps the
+ * returned shop in memory until the page is left.
  */
-export async function saveWalletAddress(input: unknown): Promise<SaveWalletResult> {
-  const address = parseWalletAddress(input);
-  if (!address) return { ok: false, error: "invalid" };
+export async function openShop(input: unknown): Promise<OpenShopResult> {
+  if (!input || typeof input !== "object") return { ok: false, error: "invalid" };
+  const { address: rawAddress, name, area, issuedAt, signature } = input as Record<string, unknown>;
 
-  let merchant;
+  const address = parseWalletAddress(rawAddress);
+  const fields = shopFieldsSchema.safeParse({ name, area: area ?? undefined });
+  if (!address || !fields.success || typeof issuedAt !== "string" || !isHex(signature)) {
+    return { ok: false, error: "invalid" };
+  }
+  if (!issuedRecently(issuedAt, Date.now())) return { ok: false, error: "expired" };
+
+  // The message is rebuilt from the raw fields the merchant saw in MetaMask.
+  let signer;
   try {
-    merchant = await getDemoMerchant();
+    signer = await recoverMessageAddress({
+      message: signInMessage({
+        address: rawAddress as string,
+        name: fields.data.name,
+        area: fields.data.area,
+        issuedAt,
+      }),
+      signature,
+    });
   } catch {
+    return { ok: false, error: "signature" };
+  }
+  if (!sameAddress(signer, address)) return { ok: false, error: "signature" };
+
+  try {
+    const shop = await openShopForWallet(getAdminClient(), address, fields.data);
+    return { ok: true, shop };
+  } catch (err) {
+    console.error(`[dashboard] ${err instanceof Error ? err.message : "open shop failed"}`);
     return { ok: false, error: "failed" };
   }
-  if (!merchant) return { ok: false, error: "no-shop" };
-  if (merchant.walletAddress) {
-    return merchant.walletAddress.toLowerCase() === address.toLowerCase()
-      ? { ok: true, address }
-      : { ok: false, error: "locked" };
-  }
-
-  let data, error;
-  try {
-    // Only while still empty: two tabs saving at once can't overwrite each other.
-    ({ data, error } = await getAdminClient()
-      .from("merchants")
-      .update({ wallet_address: address })
-      .eq("id", merchant.id)
-      .is("wallet_address", null)
-      .select("id"));
-  } catch {
-    return { ok: false, error: "failed" };
-  }
-  if (error) return { ok: false, error: "failed" };
-  if (!data || data.length === 0) return { ok: false, error: "locked" };
-
-  // Re-render the dashboard in this same response: balance, QR code and chip
-  // all read the saved address.
-  refresh();
-  return { ok: true, address };
 }

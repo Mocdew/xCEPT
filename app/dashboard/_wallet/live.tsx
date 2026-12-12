@@ -8,16 +8,30 @@ import { sameAddress } from "@/lib/wallet";
 
 import { useFeed } from "../_live/feed";
 import { landingFigure, unitsToKobo, useLandingFigure } from "../_live/landing-ui";
-import { BalanceView, MismatchNotice, SavedWalletNote, type BalanceReading } from "../_ui/balance";
+import { BalanceView, type BalanceReading } from "../_ui/balance";
 import { QrCardView } from "../_ui/qr";
 import { Topbar, WalletChip, type Tab } from "../_ui/topbar";
 import { balanceQuery } from "./balance-query";
 import { useMerchantWallet } from "./connect-flow";
+import { useShopSession } from "./session";
 
-/** The topbar, with the wallet chip worked out from the saved address and MetaMask. */
+/** The topbar, with the signed-in wallet's chip and Sign out. */
 export function LiveTopbar({ tab, saved }: { tab: Tab; saved: string | null }) {
   const { view } = useMerchantWallet(saved);
-  return <Topbar tab={tab} chip={view.chip && <WalletChip {...view.chip} />} />;
+  const { shop, signOut } = useShopSession();
+  return (
+    <Topbar
+      tab={tab}
+      chip={view.chip && <WalletChip {...view.chip} />}
+      end={
+        shop && (
+          <button className="btn btn--ghost" type="button" onClick={signOut}>
+            Sign out
+          </button>
+        )
+      }
+    />
+  );
 }
 
 /**
@@ -70,27 +84,7 @@ export function LiveBalance({ saved }: { saved: string | null }) {
       onConnect={wallet.connect}
       onSwitch={wallet.switchNetwork}
       targetRef={targetRef}
-    >
-      {view.mismatch ? (
-        <MismatchNotice
-          metamaskAddress={view.mismatch.metamaskAddress}
-          savedAddress={view.mismatch.savedAddress}
-          busy={wallet.adopting}
-          message={wallet.adoptMessage}
-          onAdopt={wallet.adoptAccount}
-        />
-      ) : (
-        saved &&
-        wallet.metamaskAway && (
-          <SavedWalletNote
-            savedAddress={saved}
-            busy={wallet.checking}
-            message={wallet.checkMessage}
-            onCheck={wallet.checkInMetaMask}
-          />
-        )
-      )}
-    </BalanceView>
+    />
   );
 }
 

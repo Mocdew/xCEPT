@@ -2118,3 +2118,102 @@ strong {
     background-color: var(--accent-tint);
   }
 }
+
+/* ---------- Wallet sign-in ---------- */
+.signin {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 16px;
+  width: 100%;
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 64px var(--gutter) 128px;
+}
+.signin__card {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  max-width: 420px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--sh-2);
+}
+.signin__form {
+  display: grid;
+  gap: 16px;
+}
+.signin__progress {
+  display: flex;
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-13);
+  color: var(--mute);
+}
+.signin__progress li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.signin__progress li[data-status="active"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.signin__num {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: var(--t-12);
+  font-variant-numeric: tabular-nums;
+}
+.signin__progress li[data-status="active"] .signin__num {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.signin__progress li[data-status="done"] .signin__num {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.signin__title {
+  font-size: var(--t-22);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+.signin__text {
+  font-size: var(--t-15);
+  color: var(--ink-2);
+}
+.signin__note {
+  max-width: 420px;
+  font-size: var(--t-13);
+  color: var(--mute);
+  text-align: center;
+}
+.wallet-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: var(--t-13);
+}
+.field__optional {
+  font-weight: 400;
+  color: var(--mute);
+}
+@media (max-width: 480px) {
+  .signin {
+    padding-top: 28px;
+  }
+  .signin__card {
+    padding: 20px;
+  }
+}

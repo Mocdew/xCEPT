@@ -136,7 +136,7 @@ function Step({ status, children }: { status: StepStatus; children: ReactNode })
 }
 
 /** The helper line under an action, or what happened on the last try. */
-function FlowNote({ message, fallback }: { message: FlowMessage | null; fallback: ReactNode }) {
+export function FlowNote({ message, fallback }: { message: FlowMessage | null; fallback: ReactNode }) {
   if (!message) return <p className="helper">{fallback}</p>;
   return (
     <p className={message.tone === "error" ? "helper helper--error" : "helper"} role="status">

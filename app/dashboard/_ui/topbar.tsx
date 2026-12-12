@@ -12,15 +12,21 @@ export const TAB_HREFS: Record<Tab, string> = {
   counter: "/dashboard/counter",
 };
 
-/** The 60px merchant topbar: brand, the two tabs and the wallet chip. */
+/** The 60px merchant topbar: brand, the two tabs, the wallet chip and its actions. */
 export function Topbar({
   tab,
   chip,
+  end,
   hrefs = TAB_HREFS,
+  nav = true,
 }: {
   tab: Tab;
   chip?: ReactNode;
+  /** After the chip: Sign out. */
+  end?: ReactNode;
   hrefs?: Record<Tab, string>;
+  /** Off on the sign-in screen: there's nowhere to go until the merchant is in. */
+  nav?: boolean;
 }) {
   return (
     <header className="topbar">
@@ -28,6 +34,7 @@ export function Topbar({
         <BrandMark className="brand__mark" />
         <span className="brand__word">xCEPT</span>
       </span>
+      {nav && (
       <nav className="tabs" aria-label="Merchant">
         <Link className="tabs__tab" href={hrefs.payments} aria-current={tab === "payments" ? "page" : undefined}>
           Payments
@@ -37,8 +44,10 @@ export function Topbar({
           <span className="short">Counter</span>
         </Link>
       </nav>
+      )}
       <div className="topbar__end">
         {chip}
+        {end}
       </div>
     </header>
   );

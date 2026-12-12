@@ -26,9 +26,10 @@ import type { PaymentRow } from "@/lib/payment-view";
  * layout, so it keeps listening (and keeps a landing that's waiting) while the
  * merchant switches between Payments and the counter display.
  *
- * - Live: there's no sign-in, so browser Realtime can't read the payments
- *   table. Instead the feed polls /api/payments (the demo shop's rows, read on
- *   the server) every POLL_MS. A pending row joins the ledger as "Sending…";
+ * - Live: merchants sign in with their wallet, not a Supabase session, so
+ *   browser Realtime can't read the payments table. Instead the feed polls
+ *   /api/payments?merchant={id} (the signed-in shop's rows, read on the
+ *   server) every POLL_MS. A pending row joins the ledger as "Sending…";
  *   when a poll sees it confirmed, it lands.
  * - Missed nothing: tab focus and coming back online poll at once.
  * - The landing waits until the balance (or the counter display) is 60% in view.
@@ -151,7 +152,7 @@ export function LiveFeedProvider({
     };
   }, [proofBeatMs]);
 
-  // Poll the demo shop's payments; ingest what changed (merging lands newly confirmed rows).
+  // Poll the signed-in shop's payments; ingest what changed (merging lands newly confirmed rows).
   useEffect(() => {
     if (offline || !merchantId) return;
     let disposed = false;
@@ -161,7 +162,7 @@ export function LiveFeedProvider({
       if (inflight || disposed) return;
       inflight = true;
       try {
-        const res = await fetch("/api/payments", { cache: "no-store" });
+        const res = await fetch(`/api/payments?merchant=${encodeURIComponent(merchantId)}`, { cache: "no-store" });
         if (!res.ok) {
           console.warn(`[dashboard] payments poll failed: ${res.status}`);
           if (!disposed) setRealtime("down");

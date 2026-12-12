@@ -1,88 +1,92 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { privateKeyToAccount } from "viem/accounts";
+
+import { signInMessage } from "@/lib/wallet-login";
 
 vi.mock("server-only", () => ({}));
 
-const refresh = vi.fn();
-vi.mock("next/cache", () => ({ refresh: () => refresh() }));
+const openShopForWallet = vi.fn();
+vi.mock("@/lib/merchant", () => ({
+  openShopForWallet: (...args: unknown[]) => openShopForWallet(...args),
+}));
+vi.mock("@/lib/supabase/admin", () => ({ getAdminClient: () => ({}) }));
 
-type Merchant = { id: string; name: string; area: string | null; walletAddress: string | null } | null;
-let merchantImpl: () => Promise<Merchant>;
-vi.mock("@/lib/merchant", () => ({ getDemoMerchant: () => merchantImpl() }));
+const { openShop } = await import("./actions");
 
-let updateResult: { data: { id: string }[] | null; error: { code: string } | null };
-const select = vi.fn(async () => updateResult);
-const is = vi.fn(() => ({ select }));
-const eq = vi.fn(() => ({ is }));
-const update = vi.fn(() => ({ eq }));
-const from = vi.fn(() => ({ update }));
-vi.mock("@/lib/supabase/admin", () => ({ getAdminClient: () => ({ from }) }));
+// Test-only keys (Hardhat's well-known dev accounts): nothing real is behind them.
+const merchant = privateKeyToAccount("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
+const stranger = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
 
-const { saveWalletAddress } = await import("./actions");
+async function signed(overrides: Record<string, unknown> = {}, signer = merchant) {
+  const fields = {
+    address: merchant.address,
+    name: "Mama T's Kitchen",
+    area: "Yaba, Lagos",
+    issuedAt: new Date().toISOString(),
+    ...overrides,
+  };
+  const signature = await signer.signMessage({
+    message: signInMessage({
+      address: fields.address as string,
+      name: fields.name as string,
+      area: (fields.area as string) || null,
+      issuedAt: fields.issuedAt as string,
+    }),
+  });
+  return { ...fields, signature };
+}
 
-const CHECKSUMMED = "0x52908400098527886E0F7030069857D2E4169EE7";
-const OTHER = "0x0000000000000000000000000000000000000001";
-const shop = (walletAddress: string | null): Merchant => ({ id: "m-1", name: "Mama T's Kitchen", area: null, walletAddress });
-
-describe("saveWalletAddress", () => {
+describe("openShop", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    merchantImpl = async () => shop(null);
-    updateResult = { data: [{ id: "m-1" }], error: null };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    openShopForWallet.mockImplementation(async (_admin, address, fields) => ({ id: "m-1", ...fields, walletAddress: address }));
   });
 
-  it("saves the checksummed address on the demo shop while it has none, and re-renders", async () => {
-    await expect(saveWalletAddress(CHECKSUMMED.toLowerCase())).resolves.toEqual({
+  it("opens the shop for a wallet that signed the sign-in message", async () => {
+    const result = await openShop(await signed());
+    expect(result).toEqual({
       ok: true,
-      address: CHECKSUMMED,
+      shop: { id: "m-1", name: "Mama T's Kitchen", area: "Yaba, Lagos", walletAddress: merchant.address },
     });
-    expect(from).toHaveBeenCalledWith("merchants");
-    expect(update).toHaveBeenCalledWith({ wallet_address: CHECKSUMMED });
-    expect(eq).toHaveBeenCalledWith("id", "m-1");
-    expect(is).toHaveBeenCalledWith("wallet_address", null);
-    expect(refresh).toHaveBeenCalledOnce();
+    expect(openShopForWallet).toHaveBeenCalledWith({}, merchant.address, { name: "Mama T's Kitchen", area: "Yaba, Lagos" });
   });
 
-  it.each([["0x1234"], [42], [null], [`0x${"0".repeat(40)}`], ["robert'); drop table merchants;--"]])(
-    "refuses %s before touching the database",
+  it("accepts a lower-case address and no area", async () => {
+    const input = await signed({ address: merchant.address.toLowerCase(), area: "" });
+    const result = await openShop(input);
+    expect(result.ok).toBe(true);
+    expect(openShopForWallet).toHaveBeenCalledWith({}, merchant.address, { name: "Mama T's Kitchen", area: null });
+  });
+
+  it("refuses a signature from another wallet", async () => {
+    await expect(openShop(await signed({}, stranger))).resolves.toEqual({ ok: false, error: "signature" });
+    expect(openShopForWallet).not.toHaveBeenCalled();
+  });
+
+  it("refuses a signed message whose shop name was changed afterwards", async () => {
+    const input = { ...(await signed()), name: "Someone else's shop" };
+    await expect(openShop(input)).resolves.toEqual({ ok: false, error: "signature" });
+  });
+
+  it("refuses an old sign-in", async () => {
+    const input = await signed({ issuedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() });
+    await expect(openShop(input)).resolves.toEqual({ ok: false, error: "expired" });
+  });
+
+  it.each([null, "x", {}, { address: "0x123", name: "Shop", issuedAt: "", signature: "0x" }])(
+    "refuses malformed input %#",
     async (input) => {
-      await expect(saveWalletAddress(input)).resolves.toEqual({ ok: false, error: "invalid" });
-      expect(from).not.toHaveBeenCalled();
-      expect(refresh).not.toHaveBeenCalled();
+      await expect(openShop(input)).resolves.toEqual({ ok: false, error: "invalid" });
     },
   );
 
-  it("won't replace a wallet that's already saved", async () => {
-    merchantImpl = async () => shop(OTHER);
-    await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: false, error: "locked" });
-    expect(update).not.toHaveBeenCalled();
+  it("refuses an empty shop name", async () => {
+    await expect(openShop(await signed({ name: "  " }))).resolves.toEqual({ ok: false, error: "invalid" });
   });
 
-  it("treats saving the same wallet again as done", async () => {
-    merchantImpl = async () => shop(CHECKSUMMED.toLowerCase());
-    await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: true, address: CHECKSUMMED });
-    expect(update).not.toHaveBeenCalled();
-  });
-
-  it("reports locked when another save got there first", async () => {
-    updateResult = { data: [], error: null };
-    await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: false, error: "locked" });
-    expect(refresh).not.toHaveBeenCalled();
-  });
-
-  it("reports no-shop when there's no merchant", async () => {
-    merchantImpl = async () => null;
-    await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: false, error: "no-shop" });
-  });
-
-  it("reports a database error without detail", async () => {
-    updateResult = { data: null, error: { code: "23514" } };
-    await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: false, error: "failed" });
-  });
-
-  it("reports a failure when the shop can't be read", async () => {
-    merchantImpl = async () => {
-      throw new Error("SUPABASE_SECRET_KEY is not set");
-    };
-    await expect(saveWalletAddress(CHECKSUMMED)).resolves.toEqual({ ok: false, error: "failed" });
+  it("reports a database failure without details", async () => {
+    openShopForWallet.mockRejectedValue(new Error("Could not open the shop (save): PGRST000"));
+    await expect(openShop(await signed())).resolves.toEqual({ ok: false, error: "failed" });
   });
 });

@@ -1,62 +1,29 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { readDemoWallet } from "@/lib/demo-wallet-balance";
-import { getDemoMerchant } from "@/lib/merchant";
-import { getTodaysPaymentRows } from "@/lib/payments";
-import { getSiteUrl, payUrl } from "@/lib/site-url";
+import { getSiteUrl } from "@/lib/site-url";
 
-import { BudgetUnavailable, BudgetSkeleton, BudgetView } from "./_ui/budget";
-import { LedgerError } from "./_ui/ledger-error";
-import { LedgerSkeleton, NoShop, PaymentsFrame, PaymentsSkeleton } from "./_ui/shell";
-import { LivePayments } from "./_live/landing-ui";
-import { LiveBalance, LiveQrCard, LiveTopbar } from "./_wallet/live";
+import { BudgetSkeleton, BudgetUnavailable, BudgetView } from "./_ui/budget";
+import { PaymentsScreen } from "./_wallet/screens";
 
 export const metadata: Metadata = {
   title: "Payments · xCEPT",
 };
 
 /**
- * The demo shop's Payments screen. There's no sign-in: it always shows the
- * demo shop (lib/merchant.ts).
+ * The merchant's Payments screen. The wallet is the login: until the merchant
+ * connects MetaMask, names their shop and signs in, this shows the sign-in
+ * screen. The sign-in lives in the page's memory only (see _wallet/session.tsx).
  *
- * Everything here is read per request, so it streams in behind <Suspense>: the
- * shop's row first, then today's payments and the demo wallet in their own
- * boundaries, so a slow chain read never holds up the rest.
+ * The demo wallet meter doesn't depend on who's signed in, so it's read here on
+ * the server, in its own boundary, and handed to the client screen.
  */
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<PaymentsSkeleton />}>
-      <Payments />
-    </Suspense>
-  );
-}
-
-async function Payments() {
-  const merchant = await getDemoMerchant();
-  if (!merchant) return <NoShop tab="payments" />;
-
-  const siteUrl = getSiteUrl();
-  const saved = merchant.walletAddress;
-
-  return (
-    <PaymentsFrame
-      topbar={<LiveTopbar tab="payments" saved={saved} />}
-      name={merchant.name}
-      area={merchant.area}
-      balance={<LiveBalance saved={saved} />}
-      payments={
-        <Suspense fallback={<LedgerSkeleton />}>
-          <TodaysPayments merchantId={merchant.id} walletSaved={!!saved} />
-        </Suspense>
-      }
-      qr={
-        <LiveQrCard
-          saved={saved}
-          merchantName={merchant.name}
-          payUrl={siteUrl ? payUrl(siteUrl, merchant.id) : null}
-        />
-      }
+    <PaymentsScreen
+      siteUrl={getSiteUrl()}
       budget={
         <Suspense fallback={<BudgetSkeleton />}>
           <DemoWallet />
@@ -66,19 +33,9 @@ async function Payments() {
   );
 }
 
-async function TodaysPayments({ merchantId, walletSaved }: { merchantId: string; walletSaved: boolean }) {
-  let rows;
-  try {
-    rows = await getTodaysPaymentRows(merchantId);
-  } catch (err) {
-    console.error(`[dashboard] ${err instanceof Error ? err.message : "payments read failed"}`);
-    return <LedgerError />;
-  }
-  // The server's read renders first; polling /api/payments keeps the pair and the ledger live from there.
-  return <LivePayments merchantId={merchantId} initial={rows} walletSaved={walletSaved} />;
-}
-
 async function DemoWallet() {
+  // Read per request, never prerendered.
+  await connection();
   const result = await readDemoWallet();
   if (result.kind !== "ok") return <BudgetUnavailable reason={result.kind} />;
   return <BudgetView meter={result.meter} />;
