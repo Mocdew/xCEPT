@@ -31,6 +31,12 @@ const BACKUP_RPC_URLS = [
   "https://bsc-testnet-rpc.publicnode.com",
 ];
 
+/**
+ * For searching Transfer logs. The bnbchain.org nodes refuse log searches
+ * ("limit exceeded"); publicnode answers up to 50,000 blocks at a time.
+ */
+const LOG_RPC_URL = "https://bsc-testnet-rpc.publicnode.com";
+
 
 export class ConfigError extends Error {
   constructor(variable: string, problem: string) {
@@ -120,6 +126,23 @@ export async function readCngnBalance(owner: Address) {
     blockNumber,
   });
   return { balance, decimals, blockNumber };
+}
+
+let logClient: ReturnType<typeof createLogClient> | undefined;
+
+function createLogClient() {
+  const { token, decimals } = getReadChain();
+  const urls = [LOG_RPC_URL, process.env.RPC_URL?.trim(), ...BACKUP_RPC_URLS].filter(
+    (url, i, all): url is string => !!url && all.indexOf(url) === i,
+  );
+  const transport = fallback(urls.map((url) => http(url, { timeout: 15_000 })));
+  return { token, decimals, publicClient: createPublicClient({ chain: bscTestnet, transport }) };
+}
+
+/** A read client for log searches (publicnode first). Throws `ConfigError` if the token settings are missing. */
+export function getLogChain() {
+  logClient ??= createLogClient();
+  return logClient;
 }
 
 let chain: ReturnType<typeof createChain> | undefined;

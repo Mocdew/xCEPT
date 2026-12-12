@@ -199,7 +199,9 @@ export async function findPaymentByHash(client: Client, hash: string): Promise<P
 /**
  * Save a wallet payment as `confirmed` in one write: the chain has already
  * confirmed it, so there's no pending stage. The hash is unique in the table,
- * so reporting the same transaction twice returns the first row.
+ * so reporting the same transaction twice returns the first row, whoever
+ * saved it first: the pay page (`via: "wallet"`, key `wallet:{hash}`), or the
+ * dashboard's search of the chain (`via: "chain"`, key `chain:{hash}`).
  */
 export async function recordWalletPayment(
   client: Client,
@@ -210,6 +212,7 @@ export async function recordWalletPayment(
     blockNumber: bigint;
     startedAt: Date;
     confirmedAt: Date;
+    via?: "wallet" | "chain";
   },
 ): Promise<InsertResult> {
   const hash = input.hash.toLowerCase();
@@ -218,7 +221,7 @@ export async function recordWalletPayment(
     .insert({
       merchant_id: input.merchantId,
       amount_kobo: input.amountKobo,
-      idempotency_key: `wallet:${hash}`,
+      idempotency_key: `${input.via ?? "wallet"}:${hash}`,
       status: "confirmed",
       tx_hash: hash,
       // Safe: BSC Testnet block heights are far below 2^53.

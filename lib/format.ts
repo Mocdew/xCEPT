@@ -93,7 +93,8 @@ export function formatConfirmDuration(
 ): string | null {
   if (!createdAt || !confirmedAt) return null;
   const ms = Date.parse(confirmedAt) - Date.parse(createdAt);
-  if (!Number.isFinite(ms) || ms < 0) return null;
+  // Zero: a payment found on the chain, where only the block's time is known.
+  if (!Number.isFinite(ms) || ms <= 0) return null;
   const s = ms / 1000;
   if (s < 10) return `${Math.max(0.1, Math.round(s * 10) / 10).toFixed(1)}s`;
   if (s < 60) return `${Math.round(s)}s`;

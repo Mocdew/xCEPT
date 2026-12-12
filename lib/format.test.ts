@@ -103,6 +103,8 @@ describe("formatConfirmDuration", () => {
     expect(formatConfirmDuration(at(0), null)).toBeNull();
     expect(formatConfirmDuration(null, at(0))).toBeNull();
     expect(formatConfirmDuration(at(1000), at(0))).toBeNull();
+    // Found on the chain: one timestamp for both, so no duration to claim.
+    expect(formatConfirmDuration(at(1000), at(1000))).toBeNull();
     expect(formatConfirmDuration("nonsense", at(0))).toBeNull();
   });
 });
