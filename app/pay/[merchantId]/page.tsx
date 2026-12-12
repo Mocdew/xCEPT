@@ -2,24 +2,27 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
-import { capNairaFromEnv } from "@/lib/demo-wallet";
-import { readDemoPin } from "@/lib/pin";
-import { lookUpPublicMerchant } from "@/lib/public-pages";
-import { getPublicClient } from "@/lib/supabase/public";
+import { merchantIdSchema } from "@/lib/amount";
+import { ConfigError, getReadChain } from "@/lib/chain";
+import { findPayee, type PayeeLookup } from "@/lib/payee";
+import { getAdminClient } from "@/lib/supabase/admin";
 
 import { CustomerFrame, NoticeScreen, PaySkeleton } from "../_ui/frame";
 import { NoWalletScreen, PayFlow, UnknownMerchantScreen } from "../_ui/pay-flow";
+import { PayWalletProviders } from "../_ui/wallet-providers";
 
 export const metadata: Metadata = {
   title: "Pay · xCEPT",
-  description: "Pay this shop in test cNGN on BNB Smart Chain Testnet. Demo only: test tokens, no real money.",
+  description:
+    "Pay this shop from your own wallet in test cNGN on BNB Smart Chain Testnet. Demo only: test tokens, no real money.",
   robots: { index: false },
 };
 
 /**
- * The page a merchant's QR code opens. Public: no sign-in. The merchant is
- * read through get_public_merchant (name, area, whether a wallet is saved),
- * never the wallet itself.
+ * The page a merchant's QR code opens. Public. The shop and the wallet it
+ * takes payments in are read on the server; the customer's own wallet then
+ * sends test cNGN straight to that wallet. The wallet address isn't a secret:
+ * it's on every payment on the chain.
  */
 export default function PayPage({ params }: PageProps<"/pay/[merchantId]">) {
   return (
@@ -34,12 +37,24 @@ export default function PayPage({ params }: PageProps<"/pay/[merchantId]">) {
 async function Pay({ merchantId }: { merchantId: string }) {
   await connection();
 
-  let lookup;
+  const id = merchantIdSchema.safeParse(merchantId);
+  let lookup: PayeeLookup | { kind: "unavailable" };
+  if (!id.success) lookup = { kind: "not_found" };
+  else {
+    try {
+      lookup = await findPayee(getAdminClient(), id.data);
+    } catch (err) {
+      console.error(`[pay] ${err instanceof Error ? err.message : "merchant lookup failed"}`);
+      lookup = { kind: "unavailable" };
+    }
+  }
+
+  let token: { address: `0x${string}`; decimals: number } | null = null;
   try {
-    lookup = await lookUpPublicMerchant(getPublicClient(), merchantId);
+    const chain = getReadChain();
+    token = { address: chain.token, decimals: chain.decimals };
   } catch (err) {
-    console.error(`[pay] ${err instanceof Error ? err.message : "merchant lookup failed"}`);
-    lookup = { kind: "unavailable" as const };
+    console.error(`[pay] ${err instanceof ConfigError ? err.message : "token config unreadable"}`);
   }
 
   if (lookup.kind === "not_found") {
@@ -49,14 +64,7 @@ async function Pay({ merchantId }: { merchantId: string }) {
       </CustomerFrame>
     );
   }
-
-  let demoPin: string | null = null;
-  try {
-    demoPin = readDemoPin();
-  } catch (err) {
-    console.error(`[pay] ${err instanceof Error ? err.message : "DEMO_PIN unreadable"}`);
-  }
-  if (lookup.kind === "unavailable" || !demoPin) {
+  if (lookup.kind === "unavailable" || !token) {
     return (
       <CustomerFrame>
         <NoticeScreen
@@ -73,23 +81,22 @@ async function Pay({ merchantId }: { merchantId: string }) {
       </CustomerFrame>
     );
   }
-
-  const { merchant } = lookup;
-  if (!merchant.hasWallet) {
+  if (lookup.kind === "no_wallet") {
     return (
       <CustomerFrame>
-        <NoWalletScreen name={merchant.name} />
+        <NoWalletScreen name={lookup.name} />
       </CustomerFrame>
     );
   }
 
   return (
     <CustomerFrame>
-      <PayFlow
-        merchant={{ id: merchant.id, name: merchant.name, area: merchant.area }}
-        cap={capNairaFromEnv(process.env.MAX_AMOUNT_NAIRA)}
-        demoPin={demoPin}
-      />
+      <PayWalletProviders>
+        <PayFlow
+          merchant={{ id: lookup.merchantId, name: lookup.name, area: lookup.area, walletAddress: lookup.walletAddress }}
+          token={token}
+        />
+      </PayWalletProviders>
     </CustomerFrame>
   );
 }

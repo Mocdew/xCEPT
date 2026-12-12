@@ -11,9 +11,9 @@ import type { Database } from "@/lib/supabase/database.types";
 export type MerchantLookupClient = SupabaseClient<Database>;
 
 export type PayeeLookup =
-  | { kind: "found"; merchantId: string; name: string; walletAddress: Address }
+  | { kind: "found"; merchantId: string; name: string; area: string | null; walletAddress: Address }
   | { kind: "not_found" }
-  | { kind: "no_wallet"; merchantId: string; name: string };
+  | { kind: "no_wallet"; merchantId: string; name: string; area: string | null };
 
 export class PayeeLookupError extends Error {
   constructor(code: string | undefined) {
@@ -23,7 +23,9 @@ export class PayeeLookupError extends Error {
 }
 
 /**
- * Who `POST /api/pay` should send test cNGN to: the merchant's saved wallet.
+ * A shop and the wallet it takes payments in: for the pay page (where the
+ * customer's wallet sends to it), `POST /api/pay/wallet` (which checks a
+ * payment arrived there) and `POST /api/pay` (the naira route).
  * `merchantId` must already be a validated UUID. Throws PayeeLookupError if
  * the database can't be read.
  */
@@ -33,7 +35,7 @@ export async function findPayee(
 ): Promise<PayeeLookup> {
   const { data, error } = await client
     .from("merchants")
-    .select("id, name, wallet_address")
+    .select("id, name, area, wallet_address")
     .eq("id", merchantId)
     .maybeSingle();
   if (error) throw new PayeeLookupError(error.code);
@@ -44,12 +46,13 @@ export async function findPayee(
   // The table's check constraint already enforces the format; stay defensive.
   const wallet = merchant.wallet_address?.trim();
   if (!wallet || !isAddress(wallet, { strict: false })) {
-    return { kind: "no_wallet", merchantId: merchant.id, name: merchant.name };
+    return { kind: "no_wallet", merchantId: merchant.id, name: merchant.name, area: merchant.area };
   }
   return {
     kind: "found",
     merchantId: merchant.id,
     name: merchant.name,
+    area: merchant.area,
     walletAddress: getAddress(wallet),
   };
 }

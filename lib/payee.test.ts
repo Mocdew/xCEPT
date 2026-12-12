@@ -28,7 +28,7 @@ describe("findPayee", () => {
       walletAddress: getAddress(lower),
     });
     expect(from).toHaveBeenCalledWith("merchants");
-    expect(select).toHaveBeenCalledWith("id, name, wallet_address");
+    expect(select).toHaveBeenCalledWith("id, name, area, wallet_address");
     expect(eq).toHaveBeenCalledWith("id", ID);
   });
 

@@ -1,42 +1,50 @@
+import { encodeFunctionData, parseAbi } from "viem";
+
 import {
   EXPLORER,
+  HASH,
   MERCHANT_ID,
   PAYMENT_ID,
-  accepted,
-  confirmed,
+  SHOP_WALLET,
+  TOKEN,
+  WALLET_PAID,
   expect,
   expectDemoStrip,
-  mockPay,
+  fakeChain,
+  fakeWallet,
+  mockWalletReport,
   openPay,
-  sent,
-  streamError,
   stubReceiptPage,
   tapKeys,
   test,
-  toPin,
 } from "./helpers";
 
+// The customer pays from their own wallet. Every wallet, chain read and
+// POST /api/pay/wallet here is faked in the browser: nothing is ever sent.
+
+const CNGN = (naira: number) => BigInt(naira) * BigInt(1_000_000);
+const TBNB = BigInt("10000000000000000"); // 0.01
+const transferData = (naira: number) =>
+  encodeFunctionData({
+    abi: parseAbi(["function transfer(address to, uint256 amount) returns (bool)"]),
+    functionName: "transfer",
+    args: [SHOP_WALLET, CNGN(naira)],
+  });
+
 test.describe("amount", () => {
-  test("keypad, chips and the ₦500 cap", async ({ page }) => {
+  test("keypad and chips; any amount the wallet can pay", async ({ page }) => {
     await openPay(page);
     await expectDemoStrip(page);
     const figure = page.locator("#amount-figure");
-    const help = page.locator("#amount-help");
-    const next = page.getByRole("button", { name: "Continue" });
+    const pay = page.getByRole("button", { name: "Pay from my wallet" });
 
     await expect(figure).toHaveText("₦0");
-    await expect(help).toHaveText("Up to ₦500 in this demo");
-    await expect(next).toBeDisabled();
+    await expect(page.locator("#amount-help")).toHaveText("Sent from your wallet, straight to Mama T's Kitchen");
+    await expect(pay).toBeDisabled();
 
-    await tapKeys(page, "250");
-    await expect(figure).toHaveText("₦250");
-    await expect(next).toBeEnabled();
-
-    await tapKeys(page, "0");
+    await tapKeys(page, "2500");
     await expect(figure).toHaveText("₦2,500");
-    await expect(help).toHaveText("The demo caps each payment at ₦500.");
-    await expect(page.locator(".amount")).toHaveAttribute("data-error", "true");
-    await expect(next).toBeDisabled();
+    await expect(pay).toBeEnabled();
 
     await page.getByRole("button", { name: "Delete last digit" }).click();
     await expect(figure).toHaveText("₦250");
@@ -45,21 +53,6 @@ test.describe("amount", () => {
     await chip.click();
     await expect(chip).toHaveAttribute("aria-pressed", "true");
     await expect(figure).toHaveText("₦500");
-    await expect(next).toBeEnabled();
-  });
-
-  test("works from a keyboard: digits, Backspace, Enter, Escape", async ({ page }) => {
-    await openPay(page);
-    await page.keyboard.type("1200");
-    await expect(page.locator("#amount-figure")).toHaveText("₦1,200");
-    await page.keyboard.press("Backspace");
-    await page.keyboard.press("Backspace");
-    await expect(page.locator("#amount-figure")).toHaveText("₦12");
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { name: "Enter the demo PIN" })).toBeFocused();
-    await expect(page.locator(".pin__summary")).toHaveText("₦12.00 to Mama T's Kitchen");
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("heading", { name: /Mama T's Kitchen/ })).toBeFocused();
   });
 
   test("a leading zero is ignored", async ({ page }) => {
@@ -69,174 +62,145 @@ test.describe("amount", () => {
   });
 });
 
-test.describe("PIN and sending", () => {
-  test("the happy path: PIN, three steps, then the receipt", async ({ page }) => {
-    const bodies = await mockPay(page, { stream: [accepted, sent, confirmed] });
+test.describe("paying from a wallet", () => {
+  test("the happy path: connect, approve, confirmed, then the receipt", async ({ page }) => {
+    const wallet = await fakeWallet(page);
+    await fakeChain(page, { cngn: CNGN(1000), tbnb: TBNB });
+    const reports = await mockWalletReport(page, { status: 200, json: WALLET_PAID });
     await stubReceiptPage(page);
-    await toPin(page, "100");
-    await expect(page.locator(".pin__demo")).toContainText("Demo PIN 1 2 3 4");
-    await expect(page.locator(".pin__demo")).toContainText("Never type your real bank PIN here.");
 
-    await tapKeys(page, "12");
-    await expect(page.locator(".pin__dots .is-filled")).toHaveCount(2);
-    await expect(page.getByText("2 of 4 digits entered.")).toBeAttached();
-    await tapKeys(page, "34");
+    await openPay(page);
+    await tapKeys(page, "100");
+    await page.getByRole("button", { name: "Pay from my wallet" }).click();
 
-    await expect(page.locator(".steps__proof")).toHaveText("0x8f2c…9b1e · block 147,805,431 · 3.2s");
-    await expect(page.getByRole("heading", { name: "Sending ₦100.00" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Paying ₦100.00" })).toBeVisible();
     await expect(page.locator(".steps--send li")).toHaveText([
-      "Demo PIN checked",
-      "Sending test cNGN from the demo wallet",
+      "Connect your wallet",
+      /^Approve ₦100\.00 in your wallet/,
       /^Confirmed on BNB Smart Chain Testnet/,
     ]);
-    await expect(page.locator(".steps--send li[data-status=done]")).toHaveCount(3);
+    await expect(page.locator(".steps__proof")).toHaveText("0x8f2c…9b1e · block 147,805,431 · 3.2s");
     await page.waitForURL(`**/r/${PAYMENT_ID}`);
 
-    expect(bodies).toHaveLength(1);
-    expect(bodies[0]).toMatchObject({ merchantId: MERCHANT_ID, amount: "100", pin: "1234" });
-    expect(bodies[0].idempotencyKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    // The wallet was asked for exactly one cNGN transfer of ₦100 to the shop.
+    expect(wallet.sent).toHaveLength(1);
+    expect(wallet.sent[0].to.toLowerCase()).toBe(TOKEN.toLowerCase());
+    expect(wallet.sent[0].data).toBe(transferData(100));
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({ merchantId: MERCHANT_ID, hash: HASH });
+    expect(typeof reports[0].sentAt).toBe("number");
   });
 
-  test("the PIN can be typed on a keyboard", async ({ page }) => {
-    const bodies = await mockPay(page, { stream: [accepted, sent, confirmed] });
+  test("Enter on the amount starts paying", async ({ page }) => {
+    await fakeWallet(page);
+    await fakeChain(page, { cngn: CNGN(1000), tbnb: TBNB });
+    await mockWalletReport(page, { status: 200, json: WALLET_PAID });
     await stubReceiptPage(page);
-    await toPin(page, "50");
-    await page.keyboard.type("1234");
+    await openPay(page);
+    await page.keyboard.type("12");
+    await page.keyboard.press("Enter");
     await page.waitForURL(`**/r/${PAYMENT_ID}`);
-    expect(bodies[0]).toMatchObject({ amount: "50", pin: "1234" });
   });
 
-  test("wrong PIN: says so, clears the dots and keeps the same payment key", async ({ page }) => {
-    const bodies = await mockPay(
-      page,
-      { status: 403, json: { code: "WRONG_PIN", error: "That's not the demo PIN" } },
-      { stream: [accepted, sent, confirmed] },
-    );
+  test("switches the wallet to BSC Testnet first", async ({ page }) => {
+    await fakeWallet(page, { chainId: "0x1" });
+    await fakeChain(page, { cngn: CNGN(1000), tbnb: TBNB });
+    await mockWalletReport(page, { status: 200, json: WALLET_PAID });
     await stubReceiptPage(page);
-    await toPin(page, "500");
-    await tapKeys(page, "9999");
-    await expect(page.getByRole("status").filter({ hasText: "That's not the demo PIN. Use 1 2 3 4." })).toBeVisible();
-    await expect(page.locator(".pin__dots")).toHaveAttribute("data-error", "true");
-    await expect(page.locator(".pin__dots .is-filled")).toHaveCount(0);
-
-    await tapKeys(page, "1234");
+    await openPay(page);
+    await tapKeys(page, "50");
+    await page.getByRole("button", { name: "Pay from my wallet" }).click();
     await page.waitForURL(`**/r/${PAYMENT_ID}`);
-    expect(bodies).toHaveLength(2);
-    expect(bodies[1].idempotencyKey).toBe(bodies[0].idempotencyKey);
   });
 
-  test("the back button returns to the amount and a new attempt gets a new key", async ({ page }) => {
-    const bodies = await mockPay(page, { status: 403, json: { code: "WRONG_PIN", error: "x" } });
-    await toPin(page, "100");
-    await tapKeys(page, "0000");
-    await expect(page.locator(".pin__dots")).toHaveAttribute("data-error", "true");
-    await page.getByRole("button", { name: "Back to the amount" }).click();
-    await page.getByRole("button", { name: "Continue" }).click();
-    await tapKeys(page, "0000");
-    await expect.poll(() => bodies.length).toBe(2);
-    expect(bodies[1].idempotencyKey).not.toBe(bodies[0].idempotencyKey);
-  });
-});
-
-test.describe("error states", () => {
-  const cases = [
-    {
-      name: "demo wallet empty",
-      answer: { status: 503, json: { code: "DEMO_WALLET_EMPTY", error: "Demo wallet empty" } },
-      title: "Demo wallet empty, try again later",
-      text: "The demo wallet is topped up from the cNGN faucet between demos.",
-    },
-    {
-      name: "rate limited",
-      answer: { status: 429, json: { code: "RATE_LIMITED", error: "x" } },
-      title: "Too many payments from this phone",
-      text: "Wait a minute, then try again.",
-    },
-    {
-      name: "demo wallet busy",
-      answer: { status: 503, json: { code: "BUSY", error: "x" } },
-      title: "The demo wallet is busy",
-      text: "Another payment was sending.",
-    },
-    {
-      name: "RPC down",
-      answer: { stream: [accepted, streamError("CHAIN_UNAVAILABLE", { paymentId: "x" })] },
-      title: "BNB Smart Chain Testnet isn't answering",
-      text: "Nothing was sent, and your PIN wasn't stored.",
-    },
-    {
-      name: "transaction failed",
-      answer: { stream: [accepted, sent, streamError("TX_FAILED", { paymentId: "x", hash: "0xabc", explorer: EXPLORER })] },
-      title: "Payment not sent",
-      text: "Nothing was sent",
-    },
-    {
-      name: "unknown merchant",
-      answer: { status: 404, json: { code: "UNKNOWN_MERCHANT", error: "x" } },
-      title: "We couldn't find this shop",
-      text: "Ask the shop to show their QR code again",
-    },
-    {
-      name: "merchant with no wallet",
-      answer: { status: 409, json: { code: "NO_WALLET", error: "x" } },
-      title: "Mama T's Kitchen can't take payments yet",
-      text: "The shop hasn't connected its wallet.",
-    },
-    {
-      name: "server misconfigured",
-      answer: { status: 500, json: { code: "MISCONFIGURED", error: "x" } },
-      title: "Payment not sent",
-      text: "Nothing was sent",
-    },
-  ] as const;
-
-  for (const c of cases) {
-    test(c.name, async ({ page }) => {
-      await mockPay(page, c.answer);
-      await toPin(page, "100");
-      await tapKeys(page, "1234");
-      const title = page.getByRole("heading", { level: 1, name: c.title });
-      await expect(title).toBeVisible();
-      await expect(title).toBeFocused();
-      await expect(page.locator(".fail__text")).toContainText(c.text);
-      await expectDemoStrip(page);
+  test("with two wallets, asks which, Rabby first", async ({ page }) => {
+    await fakeWallet(page, {
+      wallets: [
+        { name: "MetaMask", rdns: "io.metamask" },
+        { name: "Rabby Wallet", rdns: "io.rabby" },
+      ],
     });
-  }
-
-  test("sent but not confirmed: never says nothing was sent, and checks again with the same key", async ({ page }) => {
-    const bodies = await mockPay(
-      page,
-      { stream: [accepted, sent, streamError("NOT_CONFIRMED", { paymentId: PAYMENT_ID, hash: confirmed.hash, explorer: EXPLORER })] },
-      { stream: [accepted, sent, confirmed] },
-    );
+    await fakeChain(page, { cngn: CNGN(1000), tbnb: TBNB });
+    await mockWalletReport(page, { status: 200, json: WALLET_PAID });
     await stubReceiptPage(page);
-    await toPin(page, "100");
-    await tapKeys(page, "1234");
-    await expect(page.getByRole("heading", { name: "Sent, not confirmed yet" })).toBeVisible();
-    await expect(page.locator(".fail__text")).not.toContainText("Nothing was sent");
-    await expect(page.getByRole("link", { name: /View on BscScan/ })).toHaveAttribute("href", EXPLORER);
-    await page.getByRole("button", { name: "Check again" }).click();
-    await tapKeys(page, "1234");
+    await openPay(page);
+    await tapKeys(page, "200");
+    await page.getByRole("button", { name: "Pay from my wallet" }).click();
+
+    await expect(page.getByRole("heading", { name: "Pay with which wallet?" })).toBeVisible();
+    await expect(page.locator(".wallet-list__item")).toHaveText(["Rabby Wallet", "MetaMask"]);
+    await page.getByRole("button", { name: "Rabby Wallet" }).click();
     await page.waitForURL(`**/r/${PAYMENT_ID}`);
-    expect(bodies[1].idempotencyKey).toBe(bodies[0].idempotencyKey);
   });
 
-  test("lost connection offers to check again", async ({ page }) => {
-    await mockPay(page, { abort: true });
-    await toPin(page, "100");
-    await tapKeys(page, "1234");
-    await expect(page.getByRole("heading", { name: "Lost the connection" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Check again" })).toBeVisible();
+  test("declined in the wallet: nothing sent, and back to the amount", async ({ page }) => {
+    await fakeWallet(page, { reject: "send" });
+    await fakeChain(page, { cngn: CNGN(1000), tbnb: TBNB });
+    const reports = await mockWalletReport(page, { status: 200, json: WALLET_PAID });
+    await openPay(page);
+    await tapKeys(page, "100");
+    await page.getByRole("button", { name: "Pay from my wallet" }).click();
+
+    await expect(page.getByRole("heading", { name: "You declined in your wallet" })).toBeVisible();
+    await expect(page.getByText("Nothing was sent.")).toBeVisible();
     await page.getByRole("button", { name: "Back to the amount" }).click();
     await expect(page.locator("#amount-figure")).toHaveText("₦100");
+    expect(reports).toHaveLength(0);
   });
 
-  test("demo wallet empty: back to the amount", async ({ page }) => {
-    await mockPay(page, { status: 503, json: { code: "DEMO_WALLET_EMPTY", error: "x" } });
-    await toPin(page, "500");
-    await tapKeys(page, "1234");
-    await page.getByRole("button", { name: "Back to the amount" }).click();
-    await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+  test("not enough test cNGN: says how much the wallet has, sends nothing", async ({ page }) => {
+    const wallet = await fakeWallet(page);
+    await fakeChain(page, { cngn: CNGN(120), tbnb: TBNB });
+    await openPay(page);
+    await tapKeys(page, "500");
+    await page.getByRole("button", { name: "Pay from my wallet" }).click();
+
+    await expect(page.getByRole("heading", { name: "Not enough test cNGN" })).toBeVisible();
+    await expect(page.getByText(/Your wallet has ₦120\.00 in test cNGN/)).toBeVisible();
+    await expect(page.getByRole("link", { name: /Get test cNGN/ })).toHaveAttribute("href", "https://cngn.co/faucet");
+    expect(wallet.sent).toHaveLength(0);
+  });
+
+  test("no tBNB for the fee: points to the faucet", async ({ page }) => {
+    await fakeWallet(page);
+    await fakeChain(page, { cngn: CNGN(1000), tbnb: BigInt(0) });
+    await openPay(page);
+    await tapKeys(page, "100");
+    await page.getByRole("button", { name: "Pay from my wallet" }).click();
+    await expect(page.getByRole("heading", { name: "Your wallet needs a little tBNB" })).toBeVisible();
+  });
+
+  test("sent but not confirmed: never says nothing was sent, and Check again re-checks the same hash", async ({ page }) => {
+    const wallet = await fakeWallet(page);
+    await fakeChain(page, { cngn: CNGN(1000), tbnb: TBNB });
+    const reports = await mockWalletReport(
+      page,
+      { status: 504, json: { code: "NOT_CONFIRMED", error: "x", hash: HASH, explorer: EXPLORER } },
+      { status: 200, json: WALLET_PAID },
+    );
+    await stubReceiptPage(page);
+    await openPay(page);
+    await tapKeys(page, "100");
+    await page.getByRole("button", { name: "Pay from my wallet" }).click();
+
+    await expect(page.getByRole("heading", { name: "Sent, not confirmed yet" })).toBeVisible();
+    await expect(page.getByText("Nothing was sent")).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /View on BscScan/ })).toHaveAttribute("href", EXPLORER);
+    await page.getByRole("button", { name: "Check again" }).click();
+    await page.waitForURL(`**/r/${PAYMENT_ID}`);
+
+    expect(reports).toHaveLength(2);
+    expect(reports[1].hash).toBe(reports[0].hash);
+    expect(wallet.sent).toHaveLength(1);
+  });
+
+  test("no wallet in this browser: offers to open the page in a wallet app", async ({ page }) => {
+    await openPay(page);
+    await tapKeys(page, "100");
+    await page.getByRole("button", { name: "Pay from my wallet" }).click();
+    await expect(page.getByRole("heading", { name: "Open this in your wallet" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open in MetaMask" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
   });
 });
 
@@ -256,7 +220,7 @@ test.describe("touch", () => {
       expect(b.height).toBeGreaterThanOrEqual(44);
       expect(b.width).toBeGreaterThanOrEqual(44);
     }
-    const cont = (await page.getByRole("button", { name: "Continue" }).boundingBox())!;
-    expect(cont.height).toBeGreaterThanOrEqual(44);
+    const pay = (await page.getByRole("button", { name: "Pay from my wallet" }).boundingBox())!;
+    expect(pay.height).toBeGreaterThanOrEqual(44);
   });
 });

@@ -17,6 +17,7 @@ export const PAY_ERRORS = {
   BUSY: { status: 503, message: "Another payment is sending, try again in a moment" },
   TX_FAILED: { status: 502, message: "Transfer not sent" },
   NOT_CONFIRMED: { status: 504, message: "Transfer not confirmed yet" },
+  NOT_A_PAYMENT: { status: 422, message: "That transaction didn't send test cNGN to this shop" },
   CHAIN_UNAVAILABLE: { status: 502, message: "Could not reach BSC Testnet, try again" },
   DB_UNAVAILABLE: { status: 502, message: "Could not reach the database, try again" },
   MISCONFIGURED: { status: 500, message: "Server is misconfigured" },

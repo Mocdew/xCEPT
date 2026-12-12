@@ -6,12 +6,13 @@ import {
   fallback,
   http,
   isAddress,
-  parseAbi,
   type Address,
   type Hex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { bscTestnet } from "viem/chains";
+
+import { erc20Abi } from "./chain-abi";
 
 /**
  * Server-only chain setup for the Demo payer wallet on BNB Smart Chain Testnet.
@@ -22,6 +23,7 @@ import { bscTestnet } from "viem/chains";
  */
 
 export { EXPLORER_TX_URL } from "./explorer";
+export { erc20Abi };
 
 /** Public BSC Testnet RPCs tried after RPC_URL, in order. */
 const BACKUP_RPC_URLS = [
@@ -29,11 +31,6 @@ const BACKUP_RPC_URLS = [
   "https://bsc-testnet-rpc.publicnode.com",
 ];
 
-export const erc20Abi = parseAbi([
-  "function transfer(address to, uint256 amount) returns (bool)",
-  "function balanceOf(address owner) view returns (uint256)",
-  "event Transfer(address indexed from, address indexed to, uint256 value)",
-]);
 
 export class ConfigError extends Error {
   constructor(variable: string, problem: string) {

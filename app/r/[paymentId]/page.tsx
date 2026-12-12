@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { lookUpReceipt } from "@/lib/public-pages";
-import { getPublicClient } from "@/lib/supabase/public";
+import { getAdminClient } from "@/lib/supabase/admin";
 
 import { CustomerFrame, NoticeScreen } from "../../pay/_ui/frame";
 import { Receipt } from "../../pay/_ui/receipt";
@@ -16,8 +16,8 @@ export const metadata: Metadata = {
 
 /**
  * A payment's receipt, at its own address so a refresh or a shared link shows
- * it again. Only confirmed payments have one: get_public_receipt returns
- * nothing for pending, failed or unknown ids.
+ * it again. Only confirmed payments have one; pending, failed and unknown
+ * ids show "not found". Read on the server (lib/public-pages.ts).
  */
 export default function ReceiptPage({ params }: PageProps<"/r/[paymentId]">) {
   return (
@@ -33,7 +33,7 @@ async function ReceiptLoader({ paymentId }: { paymentId: string }) {
   await connection();
   let lookup;
   try {
-    lookup = await lookUpReceipt(getPublicClient(), paymentId);
+    lookup = await lookUpReceipt(getAdminClient(), paymentId);
   } catch (err) {
     console.error(`[receipt] ${err instanceof Error ? err.message : "lookup failed"}`);
     lookup = { kind: "unavailable" as const };

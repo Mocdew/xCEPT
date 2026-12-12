@@ -9,20 +9,24 @@ import {
 
 const SCREENS: [state: string, title: string | RegExp][] = [
   ["pay", /Mama T's Kitchen/],
-  ["over-cap", /Mama T's Kitchen/],
-  ["pin", "Enter the demo PIN"],
-  ["wrong-pin", "Enter the demo PIN"],
-  ["sending", "Sending ₦500.00"],
-  ["sending-confirmed", "Sending ₦500.00"],
+  ["amount", /Mama T's Kitchen/],
+  ["choose", "Pay with which wallet?"],
+  ["no-wallet-here", "Open this in your wallet"],
+  ["wallet-connect", "Paying ₦500.00"],
+  ["wallet-approve", "Paying ₦500.00"],
+  ["wallet-confirming", "Paying ₦500.00"],
+  ["wallet-confirmed", "Paying ₦500.00"],
+  ["wallet-declined", "You declined in your wallet"],
+  ["wallet-no-cngn", "Not enough test cNGN"],
+  ["wallet-no-gas", "Your wallet needs a little tBNB"],
+  ["wallet-unknown-chain", "Your wallet doesn't have BNB Smart Chain Testnet"],
+  ["wallet-error", "Your wallet didn't finish"],
+  ["not-confirmed", "Sent, not confirmed yet"],
+  ["tx-failed", "Your wallet's transfer failed"],
+  ["not-a-payment", "That didn't reach this shop"],
+  ["lost-connection", "Something went wrong"],
   ["receipt", "₦500.00"],
   ["receipt-missing", "No receipt here"],
-  ["wallet-empty", "Demo wallet empty, try again later"],
-  ["rate-limited", "Too many payments from this phone"],
-  ["busy", "The demo wallet is busy"],
-  ["not-sent", "Payment not sent"],
-  ["not-confirmed", "Sent, not confirmed yet"],
-  ["lost-connection", "Lost the connection"],
-  ["rpc-down", "BNB Smart Chain Testnet isn't answering"],
   ["not-found", "We couldn't find this shop"],
   ["no-wallet", "Mama T's Kitchen can't take payments yet"],
   ["unavailable", "Payments aren't working right now"],
@@ -37,9 +41,3 @@ for (const [state, title] of SCREENS) {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 }
-
-test("the over-cap state explains itself and blocks Continue", async ({ page }) => {
-  await page.goto("/dev/pay-preview?state=over-cap");
-  await expect(page.locator("#amount-help")).toHaveText("The demo caps each payment at ₦500.");
-  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
-});

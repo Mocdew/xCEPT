@@ -7,6 +7,7 @@ import type { ReceiptView } from "@/lib/public-pages";
 import { CustomerFrame, NoticeScreen, PaySkeleton } from "../../pay/_ui/frame";
 import { NoWalletScreen, PayFlow, UnknownMerchantScreen, type PayPreview } from "../../pay/_ui/pay-flow";
 import { Receipt } from "../../pay/_ui/receipt";
+import { PayWalletProviders } from "../../pay/_ui/wallet-providers";
 
 /**
  * DEV ONLY. The customer's screens with sample data, one state per ?state=,
@@ -16,7 +17,13 @@ import { Receipt } from "../../pay/_ui/receipt";
 
 export const metadata: Metadata = { title: "Pay preview (dev) · xCEPT", robots: { index: false } };
 
-const MERCHANT = { id: "1279a95a-e79b-4737-adc0-fa3828ce0b13", name: "Mama T's Kitchen", area: "Yaba, Lagos" };
+const MERCHANT = {
+  id: "1279a95a-e79b-4737-adc0-fa3828ce0b13",
+  name: "Mama T's Kitchen",
+  area: "Yaba, Lagos",
+  walletAddress: "0xf3f4a6b1c2d3e4f5a6b7c8d9e0f1a2b3c4d58c96",
+} as const;
+const TOKEN = { address: "0x9538F41EE9f9d5B5A9f3154f355B88f4B1372E89", decimals: 6 } as const;
 const HASH = "0x8f2c4d1a7e3b9c05f6a2d8e1b4c7f0a3d6e9b2c5f8a1d4e7b0c3f6a9d2e59b1e";
 const EXPLORER = `https://testnet.bscscan.com/tx/${HASH}`;
 
@@ -36,26 +43,28 @@ const RECEIPT: ReceiptView = {
 const FLOW: Record<string, PayPreview> = {
   pay: { screen: "pay" },
   amount: { screen: "pay", amount: "250" },
-  "over-cap": { screen: "pay", amount: "750" },
-  pin: { screen: "pin", amount: "500" },
-  "wrong-pin": { screen: "pin", amount: "500", pinError: true },
-  sending: { screen: "sending", amount: "500", steps: ["done", "active", "pending"] },
-  "sending-sent": { screen: "sending", amount: "500", steps: ["done", "done", "active"] },
-  "sending-confirmed": {
-    screen: "sending",
+  choose: { screen: "choose", amount: "500", wallets: ["Rabby Wallet", "MetaMask"] },
+  "no-wallet-here": { screen: "nowallet", amount: "500" },
+  "wallet-connect": { screen: "wallet", amount: "500", steps: ["active", "pending", "pending"] },
+  "wallet-approve": { screen: "wallet", amount: "500", steps: ["done", "active", "pending"] },
+  "wallet-confirming": { screen: "wallet", amount: "500", steps: ["done", "done", "active"], proof: "0x8f2c…9b1e" },
+  "wallet-confirmed": {
+    screen: "wallet",
     amount: "500",
     steps: ["done", "done", "done"],
     proof: "0x8f2c…9b1e · block 147,805,431 · 3.2s",
   },
-  "wallet-empty": { screen: "empty", amount: "500" },
-  "rate-limited": { screen: "fail", fail: { kind: "RATE_LIMITED" } },
-  busy: { screen: "fail", fail: { kind: "BUSY" } },
-  "not-sent": { screen: "fail", fail: { kind: "TX_FAILED" } },
+  "wallet-declined": { screen: "declined", amount: "500", declined: "approve" },
+  "wallet-no-cngn": { screen: "short", amount: "500", short: { kind: "cngn", have: "₦120.00" } },
+  "wallet-no-gas": { screen: "short", amount: "500", short: { kind: "gas" } },
+  "wallet-unknown-chain": { screen: "fail", fail: { kind: "UNKNOWN_CHAIN" } },
+  "wallet-error": { screen: "fail", fail: { kind: "WALLET_ERROR" } },
   "not-confirmed": { screen: "fail", fail: { kind: "NOT_CONFIRMED", hash: HASH, explorer: EXPLORER } },
+  "tx-failed": { screen: "fail", fail: { kind: "TX_FAILED", hash: HASH, explorer: EXPLORER } },
+  "not-a-payment": { screen: "fail", fail: { kind: "NOT_A_PAYMENT", hash: HASH, explorer: EXPLORER } },
   "lost-connection": { screen: "fail", fail: { kind: "NETWORK" } },
-  "rpc-down": { screen: "fail", fail: { kind: "CHAIN_UNAVAILABLE" } },
 };
-// "live": the real flow with no preview prop, so it really POSTs /api/pay.
+// "live": the real flow with no preview prop: it really talks to a wallet and POSTs /api/pay/wallet.
 // For checking the client by hand (stub fetch in the console); never in production.
 const OTHER = ["live", "receipt", "receipt-missing", "not-found", "no-wallet", "unavailable", "loading"] as const;
 const PAY_PREVIEW_STATES = [...Object.keys(FLOW), ...OTHER];
@@ -76,7 +85,9 @@ function Preview({ state }: { state: string }) {
   if (state in FLOW) {
     return (
       <CustomerFrame>
-        <PayFlow key={state} merchant={MERCHANT} cap={500} demoPin="1234" preview={FLOW[state]} />
+        <PayWalletProviders>
+          <PayFlow key={state} merchant={MERCHANT} token={TOKEN} preview={FLOW[state]} />
+        </PayWalletProviders>
       </CustomerFrame>
     );
   }
@@ -84,7 +95,9 @@ function Preview({ state }: { state: string }) {
     case "live":
       return (
         <CustomerFrame>
-          <PayFlow merchant={MERCHANT} cap={500} demoPin="1234" />
+          <PayWalletProviders>
+            <PayFlow merchant={MERCHANT} token={TOKEN} />
+          </PayWalletProviders>
         </CustomerFrame>
       );
     case "receipt":

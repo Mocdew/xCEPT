@@ -19,6 +19,16 @@ function chain(err: unknown): ErrorLike[] {
   return out;
 }
 
+/** The person said no in their wallet (closed the pop-up, pressed Reject). */
+export function isUserRejection(err: unknown): boolean {
+  return chain(err).some((e) => e.code === 4001 || e.name === "UserRejectedRequestError");
+}
+
+/** The wallet doesn't know BSC Testnet and couldn't add it (some mobile wallets). */
+export function isUnknownChain(err: unknown): boolean {
+  return chain(err).some((e) => e.code === 4902 || e.name === "SwitchChainNotSupportedError" || e.name === "ChainNotConfiguredError");
+}
+
 export const NO_METAMASK: FlowMessage = {
   tone: "error",
   text: "MetaMask isn't in this browser. Install it, then reload this page.",

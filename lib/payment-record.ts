@@ -146,3 +146,59 @@ export async function releasePayerLock(client: Client, holder: string): Promise<
   const { error } = await client.rpc("release_payer_lock", { holder });
   if (error) throw new PaymentStoreError("release lock", error.code);
 }
+
+// ---------------------------------------------------------------------------
+// Payments the customer sent from their own wallet (already checked on-chain).
+// ---------------------------------------------------------------------------
+
+/** The payment recorded for this transaction hash, if any. */
+export async function findPaymentByHash(client: Client, hash: string): Promise<PaymentRecord | null> {
+  const { data, error } = await client
+    .from("payments")
+    .select(COLUMNS)
+    .eq("tx_hash", hash.toLowerCase())
+    .maybeSingle();
+  if (error) throw new PaymentStoreError("find payment by hash", error.code);
+  return data;
+}
+
+/**
+ * Save a wallet payment as `confirmed` in one write: the chain has already
+ * confirmed it, so there's no pending stage. The hash is unique in the table,
+ * so reporting the same transaction twice returns the first row.
+ */
+export async function recordWalletPayment(
+  client: Client,
+  input: {
+    merchantId: string;
+    amountKobo: number;
+    hash: string;
+    blockNumber: bigint;
+    startedAt: Date;
+    confirmedAt: Date;
+  },
+): Promise<InsertResult> {
+  const hash = input.hash.toLowerCase();
+  const { data, error } = await client
+    .from("payments")
+    .insert({
+      merchant_id: input.merchantId,
+      amount_kobo: input.amountKobo,
+      idempotency_key: `wallet:${hash}`,
+      status: "confirmed",
+      tx_hash: hash,
+      // Safe: BSC Testnet block heights are far below 2^53.
+      block_number: Number(input.blockNumber),
+      created_at: input.startedAt.toISOString(),
+      confirmed_at: input.confirmedAt.toISOString(),
+    })
+    .select(COLUMNS)
+    .single();
+  if (!error && data) return { kind: "created", payment: data };
+
+  if (error?.code === "23505") {
+    const existing = await findPaymentByHash(client, hash);
+    if (existing) return { kind: "duplicate", payment: existing };
+  }
+  throw new PaymentStoreError("record wallet payment", error?.code);
+}

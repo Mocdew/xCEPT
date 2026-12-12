@@ -2,98 +2,126 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { parseUnits, type Address, type Hash } from "viem";
+import {
+  useConfig,
+  useConnect,
+  useConnection,
+  useConnectors,
+  useSwitchChain,
+  useWatchAsset,
+  useWriteContract,
+  type Connector,
+} from "wagmi";
+import { getBalance, readContract } from "wagmi/actions";
 
-import { formatNairaWhole, shortHex, formatInteger } from "@/lib/format";
-import { isPayErrorCode, NDJSON, type PayErrorCode, type PayEvent } from "@/lib/pay-errors";
+import { erc20Abi } from "@/lib/chain-abi";
+import { formatInteger, formatNairaUnits, formatNairaWhole, shortHex } from "@/lib/format";
+import { isPayErrorCode, type PayErrorCode } from "@/lib/pay-errors";
+import { BSC_TESTNET_ID } from "@/lib/wallet";
+import { isUnknownChain, isUserRejection } from "@/lib/wallet-errors";
 
-import { DeleteIcon, ExternalIcon, InfoIcon } from "../../ui/icons";
+import { DeleteIcon, ExternalIcon, WalletIcon } from "../../ui/icons";
 import { CustomerBar, NoticeScreen } from "./frame";
 
 /**
- * The customer's flow on /pay/{merchantId}: amount → demo PIN → sending →
- * the receipt at /r/{paymentId}. Ported from the clickable concept: same
- * copy, keypad, chips, states and motion.
+ * The customer's flow on /pay/{merchantId}: amount → their own wallet pays →
+ * the receipt at /r/{paymentId}.
  *
- * The PIN lives in component state only while it is typed. It goes into the
- * request body once and is cleared the moment the request is built; it is
- * never written to storage, the URL or a log.
+ * The customer's wallet sends one test cNGN `transfer` straight to the shop's
+ * wallet; xCEPT never holds the money or any key. Then the page reports the
+ * transaction hash to POST /api/pay/wallet, which checks it on-chain and
+ * records it, so it lands on the merchant's dashboard and gets a receipt.
  */
 
-export type PayMerchant = { id: string; name: string; area: string | null };
+export type PayMerchant = { id: string; name: string; area: string | null; walletAddress: Address };
+export type PayToken = { address: Address; decimals: number };
 
-type Screen = "pay" | "pin" | "sending" | "empty" | "fail" | "gone";
+type Screen = "pay" | "choose" | "nowallet" | "wallet" | "short" | "declined" | "fail" | "gone";
 type StepStatus = "pending" | "active" | "done";
+type Steps = [StepStatus, StepStatus, StepStatus];
 /** Why a payment stopped, as the fail screen tells it. */
-type FailKind = PayErrorCode | "NETWORK";
+type FailKind = PayErrorCode | "NETWORK" | "WALLET_ERROR" | "UNKNOWN_CHAIN";
+type Fail = { kind: FailKind; hash?: string; explorer?: string };
+/** What the customer's wallet is short of: test cNGN to pay with, or tBNB for the network fee. */
+type Short = { kind: "cngn"; have: string } | { kind: "gas" };
+type WalletChoice = { uid: string; name: string; icon?: string };
 
-/** A fixed state for the dev preview; no request is ever made in preview mode. */
+/** A fixed state for the dev preview; no wallet or request is ever touched in preview mode. */
 export type PayPreview = {
   screen: Screen;
   amount?: string;
-  pinError?: boolean;
-  steps?: [StepStatus, StepStatus, StepStatus];
+  steps?: Steps;
   proof?: string;
-  fail?: { kind: FailKind; hash?: string; explorer?: string };
+  fail?: Fail;
+  short?: Short;
+  declined?: "connect" | "approve";
+  wallets?: string[];
   gone?: "UNKNOWN_MERCHANT" | "NO_WALLET";
 };
 
-const PIN_LENGTH = 4;
 const MAX_DIGITS = 5;
 const CHIPS = ["100", "200", "500"];
-/** The concept's beats: the PIN shows complete for a moment, the proof for a moment. */
-const PIN_SETTLE_MS = 180;
+/** The proof shows for a moment before the receipt. */
 const RECEIPT_DELAY_MS = 900;
-const STEP_LABELS = [
-  "Demo PIN checked",
-  "Sending test cNGN from the demo wallet",
-  "Confirmed on BNB Smart Chain Testnet",
-] as const;
-
-/** A UUID v4 from getRandomValues: randomUUID needs https, and phones on a LAN may not have it. */
-function newKey(): string {
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
+const CNGN_FAUCET = "https://cngn.co/faucet";
+const TBNB_FAUCET = "https://www.bnbchain.org/en/testnet-faucet";
+/** Rabby first, then MetaMask, then whatever else announced itself. */
+const WALLET_ORDER = ["io.rabby", "io.metamask", "io.metamask.flask"];
 
 const ngn = (whole: string) =>
   `₦${new Intl.NumberFormat("en-US", { minimumFractionDigits: 2 }).format(Number(whole || 0))}`;
 
+/** The wallets this browser offers: announced ones by name, else the plain injected one if there is one. */
+async function findWallets(connectors: readonly Connector[]): Promise<Connector[]> {
+  const usable = await Promise.all(
+    connectors.map(async (c) => ((await c.getProvider().catch(() => undefined)) ? c : null)),
+  );
+  const found = usable.filter((c): c is Connector => c !== null);
+  const named = found.filter((c) => c.id !== "injected");
+  const list = named.length > 0 ? named : found;
+  const rank = (c: Connector) => {
+    const i = WALLET_ORDER.indexOf(c.id);
+    return i === -1 ? WALLET_ORDER.length : i;
+  };
+  return [...list].sort((a, b) => rank(a) - rank(b));
+}
+
 export function PayFlow({
   merchant,
-  cap,
-  demoPin,
+  token,
   preview,
 }: {
   merchant: PayMerchant;
-  /** MAX_AMOUNT_NAIRA in whole naira, e.g. 500. The server checks it again. */
-  cap: number;
-  /** The demo PIN, printed on the PIN screen by design. */
-  demoPin: string;
+  token: PayToken;
   preview?: PayPreview;
 }) {
   const router = useRouter();
+  const config = useConfig();
+  const connection = useConnection();
+  const connectors = useConnectors();
+  const { mutateAsync: connectAsync } = useConnect();
+  const { mutateAsync: switchChainAsync } = useSwitchChain();
+  const { mutateAsync: writeContractAsync } = useWriteContract();
+  const { mutate: watchAsset } = useWatchAsset();
+
   const [screen, setScreen] = useState<Screen>(preview?.screen ?? "pay");
   const [amount, setAmount] = useState(preview?.amount ?? "");
-  const [pin, setPin] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [pinError, setPinError] = useState(preview?.pinError ?? false);
-  const [shakes, setShakes] = useState(0);
-  const [steps, setSteps] = useState<[StepStatus, StepStatus, StepStatus]>(
-    preview?.steps ?? ["done", "active", "pending"],
-  );
+  const [steps, setSteps] = useState<Steps>(preview?.steps ?? ["active", "pending", "pending"]);
   const [proof, setProof] = useState(preview?.proof ?? "");
-  const [fail, setFail] = useState<{ kind: FailKind; hash?: string; explorer?: string }>(
-    preview?.fail ?? { kind: "NETWORK" },
-  );
+  const [fail, setFail] = useState<Fail>(preview?.fail ?? { kind: "NETWORK" });
+  const [short, setShort] = useState<Short>(preview?.short ?? { kind: "gas" });
+  const [declined, setDeclined] = useState<"connect" | "approve">(preview?.declined ?? "approve");
   const [gone, setGone] = useState<"UNKNOWN_MERCHANT" | "NO_WALLET">(preview?.gone ?? "UNKNOWN_MERCHANT");
+  const [wallets, setWallets] = useState<Connector[] | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [pressed, setPressed] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
 
-  /** One key per payment attempt; kept for a retry that must not pay twice. */
-  const key = useRef<string | null>(null);
+  /** The wallet chosen for this attempt, for "Try again". */
+  const chosen = useRef<Connector | null>(null);
+  /** The transaction sent for this attempt, so "Check again" re-checks it and never pays twice. */
+  const sent = useRef<{ hash: Hash; sentAt: number } | null>(null);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const firstRender = useRef(true);
   const root = useRef<HTMLDivElement>(null);
@@ -103,7 +131,19 @@ export function PayFlow({
   }, []);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
-  // Each new screen takes focus on its title, as the concept does.
+  // Which wallets this browser has. Wallets announce themselves a moment after load.
+  useEffect(() => {
+    if (preview) return;
+    let live = true;
+    void findWallets(connectors).then((list) => {
+      if (live) setWallets(list);
+    });
+    return () => {
+      live = false;
+    };
+  }, [connectors, preview]);
+
+  // Each new screen takes focus on its title.
   useEffect(() => {
     if (firstRender.current) {
       firstRender.current = false;
@@ -114,8 +154,7 @@ export function PayFlow({
   }, [screen]);
 
   const value = Number(amount || 0);
-  const over = value > cap;
-  const canContinue = value > 0 && !over;
+  const canPay = value > 0;
 
   // ---------- Amount ----------
   function pressAmount(k: string) {
@@ -126,167 +165,179 @@ export function PayFlow({
     });
   }
 
-  function toPin() {
-    if (!canContinue) return;
-    key.current = newKey(); // a new attempt
-    setPin("");
-    setPinError(false);
-    setScreen("pin");
-  }
-
   function backToAmount() {
     timers.current.forEach(clearTimeout);
     timers.current = [];
-    key.current = null;
-    setPin("");
-    setPinError(false);
-    setBusy(false);
+    sent.current = null;
+    setChecking(false);
     setScreen("pay");
   }
 
-  // ---------- PIN ----------
-  function pressPin(k: string) {
-    if (busy) return;
-    setPinError(false);
-    if (k === "del") {
-      setPin((p) => p.slice(0, -1));
-      return;
-    }
-    if (pin.length >= PIN_LENGTH) return;
-    const next = pin + k;
-    setPin(next);
-    if (next.length === PIN_LENGTH) {
-      setBusy(true);
-      later(() => void submit(next), PIN_SETTLE_MS);
-    }
+  /** "Pay from my wallet": straight in with one wallet, a choice with several, help with none. */
+  function payFromWallet() {
+    if (!canPay || preview) return;
+    sent.current = null;
+    if (connection.status === "connected" && connection.connector) return void start(connection.connector);
+    const list = wallets ?? [];
+    if (list.length === 0) return setScreen("nowallet");
+    if (list.length === 1) return void start(list[0]);
+    setScreen("choose");
   }
 
-  async function submit(typed: string) {
-    if (preview) return;
-    key.current ??= newKey();
-    const body = JSON.stringify({ merchantId: merchant.id, amount, pin: typed, idempotencyKey: key.current });
-    setPin(""); // the PIN is gone from state; only this request carries it
+  // ---------- The wallet pays ----------
+  async function start(connector: Connector) {
+    chosen.current = connector;
+    const units = parseUnits(amount, token.decimals);
+    setSteps(["active", "pending", "pending"]);
+    setProof("");
+    setScreen("wallet");
 
-    let res: Response;
+    // 1. Connect, and get onto BSC Testnet.
+    let account: Address;
     try {
-      res = await fetch("/api/pay", {
+      let chainId: number;
+      if (connection.status === "connected" && connection.connector?.uid === connector.uid && connection.address) {
+        account = connection.address;
+        chainId = connection.chainId ?? 0;
+      } else {
+        const result = await connectAsync({ connector, chainId: BSC_TESTNET_ID });
+        account = result.accounts[0];
+        chainId = result.chainId;
+      }
+      if (chainId !== BSC_TESTNET_ID) await switchChainAsync({ chainId: BSC_TESTNET_ID, connector });
+    } catch (err) {
+      if (isUserRejection(err)) return decline("connect");
+      return stop(isUnknownChain(err) ? "UNKNOWN_CHAIN" : "WALLET_ERROR");
+    }
+
+    // 2. Can this wallet pay? (If the check itself fails, let the wallet decide.)
+    try {
+      const [cngn, tbnb] = await Promise.all([
+        readContract(config, {
+          address: token.address,
+          abi: erc20Abi,
+          functionName: "balanceOf",
+          args: [account],
+          chainId: BSC_TESTNET_ID,
+        }),
+        getBalance(config, { address: account, chainId: BSC_TESTNET_ID }),
+      ]);
+      if (cngn < units) {
+        setShort({ kind: "cngn", have: formatNairaUnits(cngn, token.decimals) });
+        return setScreen("short");
+      }
+      if (tbnb.value === BigInt(0)) {
+        setShort({ kind: "gas" });
+        return setScreen("short");
+      }
+    } catch (err) {
+      // Couldn't read the balances: carry on, and let the wallet decide.
+      console.warn(`[pay] balance check skipped: ${err instanceof Error ? err.name : "unknown"}`);
+    }
+
+    // 3. The customer approves the transfer in their wallet.
+    setSteps(["done", "active", "pending"]);
+    const sentAt = Date.now();
+    let hash: Hash;
+    try {
+      hash = await writeContractAsync({
+        address: token.address,
+        abi: erc20Abi,
+        functionName: "transfer",
+        args: [merchant.walletAddress, units],
+        chainId: BSC_TESTNET_ID,
+        account,
+      });
+    } catch (err) {
+      if (isUserRejection(err)) return decline("approve");
+      return stop("WALLET_ERROR");
+    }
+    sent.current = { hash, sentAt };
+    setSteps(["done", "done", "active"]);
+    setProof(shortHex(hash));
+    await report();
+  }
+
+  /** Ask the server to check the transaction on-chain and record it. Safe to repeat. */
+  async function report() {
+    const tx = sent.current;
+    if (!tx) return;
+    setChecking(true);
+    let res: Response;
+    let json: Record<string, unknown> | null = null;
+    try {
+      res = await fetch("/api/pay/wallet", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: NDJSON },
-        body,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ merchantId: merchant.id, hash: tx.hash, sentAt: tx.sentAt }),
         cache: "no-store",
       });
+      json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     } catch {
-      return stop("NETWORK");
+      setChecking(false);
+      return stop("NETWORK", { hash: tx.hash });
     }
+    setChecking(false);
 
-    if (!(res.headers.get("content-type") ?? "").includes(NDJSON)) {
-      // A plain answer: an early refusal, or a repeat of a payment we already know.
-      const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-      if (res.ok && typeof json?.paymentId === "string") return land(json.paymentId);
-      const code = isPayErrorCode(json?.code) ? json.code : "NETWORK";
-      return stop(code, json);
+    if (res.ok && typeof json?.paymentId === "string") {
+      const paymentId = json.paymentId;
+      setScreen("wallet");
+      setSteps(["done", "done", "done"]);
+      const block = typeof json.blockNumber === "string" ? ` · block ${formatInteger(BigInt(json.blockNumber))}` : "";
+      const took = typeof json.confirmedIn === "string" ? ` · ${json.confirmedIn}` : "";
+      setProof(`${shortHex(tx.hash)}${block}${took}`);
+      setAnnouncement("Confirmed on BNB Smart Chain Testnet.");
+      later(() => router.push(`/r/${paymentId}`), RECEIPT_DELAY_MS);
+      return;
     }
-
-    // The stream: accepted, sent, then confirmed or error.
-    let finished = false;
-    try {
-      const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
-      let buffer = "";
-      for (;;) {
-        const { value: chunk, done } = await reader.read();
-        if (done) break;
-        buffer += chunk;
-        let nl: number;
-        while ((nl = buffer.indexOf("\n")) >= 0) {
-          const line = buffer.slice(0, nl).trim();
-          buffer = buffer.slice(nl + 1);
-          if (!line) continue;
-          const event = JSON.parse(line) as PayEvent;
-          if (event.type === "accepted") {
-            setBusy(false);
-            setSteps(["done", "active", "pending"]);
-            setProof("");
-            setScreen("sending");
-          } else if (event.type === "sent") {
-            setSteps(["done", "done", "active"]);
-          } else if (event.type === "confirmed") {
-            finished = true;
-            setSteps(["done", "done", "done"]);
-            const block = event.blockNumber ? ` · block ${formatInteger(BigInt(event.blockNumber))}` : "";
-            setProof(`${shortHex(event.hash)}${block}${event.confirmedIn ? ` · ${event.confirmedIn}` : ""}`);
-            setAnnouncement("Confirmed on BNB Smart Chain Testnet.");
-            later(() => land(event.paymentId), RECEIPT_DELAY_MS);
-          } else if (event.type === "error") {
-            finished = true;
-            stop(event.code, event);
-          }
-        }
-      }
-    } catch {
-      // fall through: the stream broke
-    }
-    if (!finished) stop("NETWORK");
+    stop(isPayErrorCode(json?.code) ? json.code : "NETWORK", json ?? { hash: tx.hash });
   }
 
-  function land(paymentId: string) {
-    key.current = null;
-    router.push(`/r/${paymentId}`);
+  function decline(stage: "connect" | "approve") {
+    setDeclined(stage);
+    setScreen("declined");
   }
 
   function stop(code: FailKind, detail?: Record<string, unknown> | null) {
-    setBusy(false);
-    setPin("");
     const hash = typeof detail?.hash === "string" ? detail.hash : undefined;
     const explorer = typeof detail?.explorer === "string" ? detail.explorer : undefined;
-    switch (code) {
-      case "WRONG_PIN":
-        setPinError(true);
-        setShakes((n) => n + 1);
-        setScreen("pin");
-        setAnnouncement(`That's not the demo PIN. Use ${demoPin.split("").join(" ")}.`);
-        return;
-      case "OVER_CAP":
-        key.current = null;
-        setScreen("pay");
-        return;
-      case "DEMO_WALLET_EMPTY":
-        key.current = null;
-        setScreen("empty");
-        return;
-      case "UNKNOWN_MERCHANT":
-      case "NO_WALLET":
-        setGone(code);
-        setScreen("gone");
-        return;
-      default:
-        setFail({ kind: code, hash, explorer });
-        setScreen("fail");
+    if (code === "UNKNOWN_MERCHANT" || code === "NO_WALLET") {
+      setGone(code);
+      setScreen("gone");
+      return;
     }
+    setFail({ kind: code, hash, explorer });
+    setScreen("fail");
   }
 
-  // ---------- Keyboard (as in the concept) ----------
+  function tryAgain() {
+    if (chosen.current) void start(chosen.current);
+    else payFromWallet();
+  }
+
+  function addToken() {
+    watchAsset({ type: "ERC20", options: { address: token.address, symbol: "cNGN", decimals: token.decimals } });
+  }
+
+  // ---------- Keyboard on the amount screen ----------
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
   onKey.current = (e: KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || screen !== "pay") return;
     const target = e.target instanceof Element ? e.target : document.body;
     if (target.closest("input, textarea, select, [contenteditable='true']")) return;
-    if (screen !== "pay" && screen !== "pin") return;
     let k: string | null = null;
     if (/^[0-9]$/.test(e.key)) k = e.key;
     else if (e.key === "Backspace" || e.key === "Delete") k = "del";
     if (k) {
       e.preventDefault();
-      if (screen === "pay") pressAmount(k);
-      else pressPin(k);
+      pressAmount(k);
       setPressed(k);
       later(() => setPressed(null), 120);
       return;
     }
-    if (e.key === "Enter" && screen === "pay" && !target.closest("button, a")) {
+    if (e.key === "Enter" && !target.closest("button, a")) {
       e.preventDefault();
-      toPin();
-    } else if (e.key === "Escape" && screen === "pin") {
-      backToAmount();
+      payFromWallet();
     }
   };
   useEffect(() => {
@@ -301,6 +352,16 @@ export function PayFlow({
     .slice(0, 2)
     .map((w) => w[0]!.toUpperCase())
     .join("");
+
+  const choices: WalletChoice[] = preview?.wallets
+    ? preview.wallets.map((name, i) => ({ uid: String(i), name }))
+    : (wallets ?? []).map((c) => ({ uid: c.uid, name: c.name, icon: c.icon }));
+
+  const stepLabels = [
+    "Connect your wallet",
+    `Approve ${ngn(amount)} in your wallet`,
+    "Confirmed on BNB Smart Chain Testnet",
+  ];
 
   return (
     <div className="cflow" ref={root}>
@@ -319,91 +380,86 @@ export function PayFlow({
               {merchant.area ? <p className="payee__sub">{merchant.area}</p> : null}
             </div>
           </div>
-          <div className="amount" data-error={over}>
+          <div className="amount">
             <p className="amount__figure" id="amount-figure" data-empty={!amount} aria-live="polite" aria-atomic="true">
               {formatNairaWhole(value)}
             </p>
-            <p className="amount__help" id="amount-help" aria-live="polite">
-              {over
-                ? `The demo caps each payment at ${formatNairaWhole(cap)}.`
-                : `Up to ${formatNairaWhole(cap)} in this demo`}
+            <p className="amount__help" id="amount-help">
+              Sent from your wallet, straight to {merchant.name}
             </p>
           </div>
           <div className="chips" role="group" aria-label="Quick amounts">
-            {CHIPS.filter((c) => Number(c) <= cap).map((c) => (
-              <button
-                key={c}
-                className="chip"
-                type="button"
-                aria-pressed={amount === c}
-                onClick={() => setAmount(c)}
-              >
+            {CHIPS.map((c) => (
+              <button key={c} className="chip" type="button" aria-pressed={amount === c} onClick={() => setAmount(c)}>
                 {formatNairaWhole(Number(c))}
               </button>
             ))}
           </div>
           <Keypad label="Amount keypad" onPress={pressAmount} pressed={pressed} />
           <div className="cfoot">
-            <p className="cfoot__note">Paid in test cNGN on BNB Smart Chain Testnet</p>
+            <p className="cfoot__note">Paid in test cNGN on BNB Smart Chain Testnet · a tiny tBNB network fee</p>
             <button
               className="btn btn--primary btn--block btn--lg"
               type="button"
-              disabled={!canContinue}
-              onClick={toPin}
+              disabled={!canPay}
+              onClick={payFromWallet}
               aria-describedby="amount-figure amount-help"
             >
-              Continue
+              <WalletIcon />
+              Pay from my wallet
             </button>
           </div>
         </div>
       )}
 
-      {screen === "pin" && (
-        <div className="cscreen pin">
+      {screen === "choose" && (
+        <div className="cscreen choose">
           <CustomerBar onBack={backToAmount} backLabel="Back to the amount" />
-          <div className="pin__head">
+          <div className="sending__head">
             <h1 className="cscreen__title" tabIndex={-1}>
-              Enter the demo PIN
+              Pay with which wallet?
             </h1>
-            <p className="pin__summary">
-              <strong>{ngn(amount)}</strong> to {merchant.name}
+            <p className="sending__to">
+              {ngn(amount)} to {merchant.name}
             </p>
           </div>
-          <div className="pin__dots" data-error={pinError} key={shakes} aria-hidden="true">
-            {Array.from({ length: PIN_LENGTH }, (_, i) => (
-              <span key={i} className={busy || i < pin.length ? "is-filled" : undefined} />
+          <div className="wallet-list">
+            {choices.map((w) => (
+              <button
+                key={w.uid}
+                className="btn btn--ghost btn--block btn--lg wallet-list__item"
+                type="button"
+                onClick={() => {
+                  const c = wallets?.find((x) => x.uid === w.uid);
+                  if (c) void start(c);
+                }}
+              >
+                {w.icon ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- a wallet's own data: URI icon
+                  <img className="wallet-list__icon" src={w.icon} alt="" width={24} height={24} />
+                ) : (
+                  <WalletIcon />
+                )}
+                {w.name}
+              </button>
             ))}
           </div>
-          <p className="pin__status" role="status">
-            {pinError ? `That's not the demo PIN. Use ${demoPin.split("").join(" ")}.` : ""}
-          </p>
-          <p className="sr-only" aria-live="polite" aria-atomic="true">
-            {busy ? "Checking the PIN." : pin.length > 0 ? `${pin.length} of ${PIN_LENGTH} digits entered.` : ""}
-          </p>
-          <div className="pin__demo">
-            <InfoIcon />
-            <div>
-              <p className="pin__demo-label">
-                Demo PIN <span className="pin__demo-code">{demoPin.split("").join(" ")}</span>
-              </p>
-              <p className="pin__demo-text">This is a demo. Never type your real bank PIN here.</p>
-            </div>
-          </div>
-          <Keypad label="PIN keypad" onPress={pressPin} pressed={pressed} disabled={busy} />
         </div>
       )}
 
-      {screen === "sending" && (
+      {screen === "nowallet" && <NoWalletHere onAmount={backToAmount} />}
+
+      {screen === "wallet" && (
         <div className="cscreen sending">
           <div className="sending__head">
             <h1 className="cscreen__title" tabIndex={-1}>
-              Sending {ngn(amount)}
+              Paying {ngn(amount)}
             </h1>
             <p className="sending__to">to {merchant.name}</p>
           </div>
           <ol className="steps steps--send" aria-live="polite">
-            {STEP_LABELS.map((label, i) => (
-              <li key={label} data-status={steps[i]}>
+            {stepLabels.map((label, i) => (
+              <li key={i} data-status={steps[i]}>
                 <span className="steps__icon">
                   <svg className="ic" viewBox="0 0 20 20" aria-hidden="true">
                     <path d="m4.75 10.5 3.25 3.25 7.25-7.5" />
@@ -411,6 +467,9 @@ export function PayFlow({
                 </span>
                 <span>
                   {label}
+                  {i === 1 && steps[1] === "active" ? (
+                    <span className="steps__hint">Check the amount and the shop, then approve.</span>
+                  ) : null}
                   {i === 2 && proof ? (
                     <span className="proof steps__proof rise" key={proof}>
                       {proof}
@@ -423,24 +482,38 @@ export function PayFlow({
         </div>
       )}
 
-      {screen === "empty" && (
+      {screen === "short" && (
+        <ShortScreen
+          short={short}
+          onAddToken={addToken}
+          onRetry={tryAgain}
+          onAmount={backToAmount}
+        />
+      )}
+
+      {screen === "declined" && (
         <NoticeScreen
-          icon="alert"
-          title="Demo wallet empty, try again later"
+          icon="wallet"
+          tone="quiet"
+          title={declined === "connect" ? "Your wallet didn't connect" : "You declined in your wallet"}
           actions={
-            <button className="btn btn--ghost btn--md" type="button" onClick={backToAmount}>
-              Back to the amount
-            </button>
+            <>
+              <button className="btn btn--primary btn--md" type="button" onClick={tryAgain}>
+                Try again
+              </button>
+              <button className="btn btn--ghost btn--md" type="button" onClick={backToAmount}>
+                Back to the amount
+              </button>
+            </>
           }
         >
-          <p>
-            Nothing was sent, and your PIN wasn&apos;t stored. The demo wallet is topped up from the cNGN faucet
-            between demos.
-          </p>
+          <p>Nothing was sent. Try again when you&apos;re ready.</p>
         </NoticeScreen>
       )}
 
-      {screen === "fail" && <FailScreen fail={fail} onAmount={backToAmount} onRetry={() => setScreen("pin")} />}
+      {screen === "fail" && (
+        <FailScreen fail={fail} checking={checking} onAmount={backToAmount} onRetry={tryAgain} onCheck={() => void report()} />
+      )}
 
       {screen === "gone" && <GoneScreen kind={gone} name={merchant.name} />}
 
@@ -455,24 +528,22 @@ function Keypad({
   label,
   onPress,
   pressed,
-  disabled,
 }: {
   label: string;
   onPress: (k: string) => void;
   pressed: string | null;
-  disabled?: boolean;
 }) {
   const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
   const cls = (k: string) => (pressed === k ? "key is-press" : "key");
   return (
-    <div className="keypad" role="group" aria-label={label} aria-disabled={disabled || undefined}>
+    <div className="keypad" role="group" aria-label={label}>
       {keys.map((k) => (
-        <button key={k} className={cls(k)} type="button" onClick={() => onPress(k)} disabled={disabled}>
+        <button key={k} className={cls(k)} type="button" onClick={() => onPress(k)}>
           {k}
         </button>
       ))}
       <span className="key key--blank" aria-hidden="true" />
-      <button className={cls("0")} type="button" onClick={() => onPress("0")} disabled={disabled}>
+      <button className={cls("0")} type="button" onClick={() => onPress("0")}>
         0
       </button>
       <button
@@ -480,7 +551,6 @@ function Keypad({
         type="button"
         onClick={() => onPress("del")}
         aria-label="Delete last digit"
-        disabled={disabled}
       >
         <DeleteIcon />
       </button>
@@ -488,26 +558,144 @@ function Keypad({
   );
 }
 
-/** What went wrong, in the concept's voice. Says plainly whether anything was sent. */
+/** No wallet in this browser: open the page in a wallet app, or install one. */
+function NoWalletHere({ onAmount }: { onAmount: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const here = () => window.location.href;
+  const open = (to: "metamask" | "trust") => {
+    const url = new URL(here());
+    window.location.href =
+      to === "metamask"
+        ? `https://metamask.app.link/dapp/${url.host}${url.pathname}${url.search}`
+        : `https://link.trustwallet.com/open_url?coin_id=20000714&url=${encodeURIComponent(url.href)}`;
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(here());
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <NoticeScreen
+      icon="wallet"
+      tone="quiet"
+      title="Open this in your wallet"
+      actions={
+        <>
+          <button className="btn btn--primary btn--md" type="button" onClick={() => open("metamask")}>
+            Open in MetaMask
+          </button>
+          <button className="btn btn--ghost btn--md" type="button" onClick={() => open("trust")}>
+            Open in Trust Wallet
+          </button>
+          <button className="btn btn--ghost btn--md" type="button" onClick={() => void copy()} data-copied={copied}>
+            {copied ? "Link copied" : "Copy link"}
+          </button>
+          <button className="btn btn--ghost btn--md" type="button" onClick={onAmount}>
+            Back to the amount
+          </button>
+        </>
+      }
+    >
+      <p>
+        There&apos;s no wallet in this browser. On a phone, open this page in your wallet app&apos;s own browser: tap
+        your wallet below, or copy the link and paste it into the browser in Rabby or any other wallet.
+      </p>
+      <p>On a computer, add Rabby or MetaMask to this browser, then reload the page.</p>
+    </NoticeScreen>
+  );
+}
+
+/** The wallet can't cover the payment, or the network fee. */
+function ShortScreen({
+  short,
+  onAddToken,
+  onRetry,
+  onAmount,
+}: {
+  short: Short;
+  onAddToken: () => void;
+  onRetry: () => void;
+  onAmount: () => void;
+}) {
+  const link = (href: string, label: string) => (
+    <a className="btn btn--primary btn--md" href={href} target="_blank" rel="noopener noreferrer">
+      <span>{label}</span>
+      <ExternalIcon />
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+  if (short.kind === "cngn") {
+    return (
+      <NoticeScreen
+        icon="wallet"
+        title="Not enough test cNGN"
+        actions={
+          <>
+            {link(CNGN_FAUCET, "Get test cNGN")}
+            <button className="btn btn--ghost btn--md" type="button" onClick={onAddToken}>
+              Show cNGN in my wallet
+            </button>
+            <button className="btn btn--ghost btn--md" type="button" onClick={onAmount}>
+              Change the amount
+            </button>
+          </>
+        }
+      >
+        <p>
+          Your wallet has {short.have} in test cNGN on BNB Smart Chain Testnet. Nothing was sent. Get free test cNGN
+          from the faucet, or pay a smaller amount.
+        </p>
+      </NoticeScreen>
+    );
+  }
+  return (
+    <NoticeScreen
+      icon="wallet"
+      title="Your wallet needs a little tBNB"
+      actions={
+        <>
+          {link(TBNB_FAUCET, "Get free tBNB")}
+          <button className="btn btn--ghost btn--md" type="button" onClick={onRetry}>
+            Try again
+          </button>
+        </>
+      }
+    >
+      <p>
+        Sending from your own wallet costs a tiny network fee, paid in tBNB (test BNB). Nothing was sent. Get some
+        free from the faucet, then try again.
+      </p>
+    </NoticeScreen>
+  );
+}
+
+/** What went wrong. Says plainly whether anything was sent. */
 function FailScreen({
   fail,
+  checking,
   onAmount,
   onRetry,
+  onCheck,
 }: {
-  fail: { kind: FailKind; hash?: string; explorer?: string };
+  fail: Fail;
+  checking: boolean;
   onAmount: () => void;
   onRetry: () => void;
+  onCheck: () => void;
 }) {
   const back = (
     <button className="btn btn--ghost btn--md" type="button" onClick={onAmount}>
       Back to the amount
     </button>
   );
-  // "Check again" re-sends the same payment key, so it can only ever find or
-  // finish this payment, never pay twice. It asks for the PIN again.
-  const retry = (
-    <button className="btn btn--ghost btn--md" type="button" onClick={onRetry}>
+  // "Check again" re-checks the same transaction, so it can never pay twice.
+  const check = (
+    <button className="btn btn--primary btn--md" type="button" onClick={onCheck} aria-busy={checking}>
       Check again
+      <span className="btn__spinner" aria-hidden="true" />
     </button>
   );
   const scan = fail.explorer ? (
@@ -518,55 +706,63 @@ function FailScreen({
     </a>
   ) : null;
 
-  // Sent, but no confirmation (yet): never say "nothing was sent" here.
-  if (fail.kind === "NOT_CONFIRMED" || (fail.hash && fail.kind !== "TX_FAILED")) {
+  if (fail.kind === "TX_FAILED") {
     return (
-      <NoticeScreen icon="alert" title="Sent, not confirmed yet" actions={<>{retry}{scan}</>}>
-        <p>
-          The demo wallet sent it, but BNB Smart Chain Testnet hasn&apos;t confirmed it yet. Check again in a moment;
-          it won&apos;t be paid twice.
-        </p>
-        {fail.hash ? <p className="proof">{shortHex(fail.hash)}</p> : null}
+      <NoticeScreen icon="alert" title="Your wallet's transfer failed" actions={<>{back}{scan}</>}>
+        <p>BNB Smart Chain Testnet turned it down, so no cNGN moved. Only the network fee was spent. Try again.</p>
       </NoticeScreen>
     );
   }
-  if (fail.kind === "NETWORK" || fail.kind === "IN_PROGRESS" || fail.kind === "DB_UNAVAILABLE") {
+  if (fail.kind === "NOT_A_PAYMENT") {
+    return (
+      <NoticeScreen icon="alert" title="That didn't reach this shop" actions={<>{back}{scan}</>}>
+        <p>The transaction went through, but it didn&apos;t send test cNGN to this shop&apos;s wallet.</p>
+      </NoticeScreen>
+    );
+  }
+  // Sent from the wallet, but not confirmed or recorded yet: never say "nothing was sent".
+  if (fail.hash) {
+    return (
+      <NoticeScreen icon="alert" title="Sent, not confirmed yet" actions={<>{check}{scan}</>}>
+        <p>
+          Your wallet sent it, but we haven&apos;t seen it confirmed on BNB Smart Chain Testnet yet. Check again in a
+          moment; it won&apos;t be paid twice.
+        </p>
+        <p className="proof">{shortHex(fail.hash)}</p>
+      </NoticeScreen>
+    );
+  }
+  if (fail.kind === "UNKNOWN_CHAIN") {
+    return (
+      <NoticeScreen icon="wallet" title="Your wallet doesn't have BNB Smart Chain Testnet" actions={<>{back}</>}>
+        <p>
+          Nothing was sent. Turn on testnets in your wallet and add BNB Smart Chain Testnet (chain 97), then try
+          again.
+        </p>
+      </NoticeScreen>
+    );
+  }
+  if (fail.kind === "WALLET_ERROR") {
     return (
       <NoticeScreen
-        icon="alert"
-        title={fail.kind === "IN_PROGRESS" ? "Still going through" : "Lost the connection"}
-        actions={<>{retry}{back}</>}
+        icon="wallet"
+        title="Your wallet didn't finish"
+        actions={
+          <>
+            <button className="btn btn--primary btn--md" type="button" onClick={onRetry}>
+              Try again
+            </button>
+            {back}
+          </>
+        }
       >
-        <p>
-          We didn&apos;t hear how this payment ended. Check again to find out; it won&apos;t be paid twice.
-        </p>
-      </NoticeScreen>
-    );
-  }
-  if (fail.kind === "RATE_LIMITED") {
-    return (
-      <NoticeScreen icon="alert" title="Too many payments from this phone" actions={back}>
-        <p>Nothing was sent, and your PIN wasn&apos;t stored. Wait a minute, then try again.</p>
-      </NoticeScreen>
-    );
-  }
-  if (fail.kind === "CHAIN_UNAVAILABLE") {
-    return (
-      <NoticeScreen icon="alert" title="BNB Smart Chain Testnet isn't answering" actions={back}>
-        <p>Nothing was sent, and your PIN wasn&apos;t stored. The test network is slow right now; try again in a moment.</p>
-      </NoticeScreen>
-    );
-  }
-  if (fail.kind === "BUSY") {
-    return (
-      <NoticeScreen icon="alert" title="The demo wallet is busy" actions={back}>
-        <p>Another payment was sending. Nothing was sent, and your PIN wasn&apos;t stored. Try again in a moment.</p>
+        <p>Nothing was sent. Open your wallet to check there&apos;s no request waiting, then try again.</p>
       </NoticeScreen>
     );
   }
   return (
-    <NoticeScreen icon="alert" title="Payment not sent" actions={<>{back}{scan}</>}>
-      <p>Nothing was sent, and your PIN wasn&apos;t stored. Try again in a moment.</p>
+    <NoticeScreen icon="alert" title="Something went wrong" actions={back}>
+      <p>Nothing was sent. Try again in a moment.</p>
     </NoticeScreen>
   );
 }
@@ -587,7 +783,7 @@ export function UnknownMerchantScreen() {
 export function NoWalletScreen({ name }: { name: string }) {
   return (
     <NoticeScreen icon="wallet" tone="quiet" title={`${name} can't take payments yet`}>
-      <p>The shop hasn&apos;t connected its wallet. Nothing was sent; ask them to connect MetaMask and try again.</p>
+      <p>The shop hasn&apos;t connected its wallet. Nothing was sent; ask them to sign in to xCEPT with their wallet.</p>
     </NoticeScreen>
   );
 }

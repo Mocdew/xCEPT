@@ -17,7 +17,7 @@ xCEPT is a QR checkout demo for cNGN, the naira stablecoin. A customer scans a m
 | 5 | Customer pay page `/pay/{merchantId}`: PIN, rate limit, recording payments, receipt | Done |
 | 6 | Realtime: payments land on the dashboard and counter display as they confirm | Done |
 | 7 | Polish and rehearsal: states audit, accessibility and motion pass, Playwright tests, demo-day scripts, runbook | Done |
-| 8 | **Wallet to wallet:** the customer pays from their own wallet (pay page opens the wallet with the cNGN transfer filled in; WalletConnect and wallet links); the dashboard reads payments from the chain; the PIN goes; the demo wallet becomes the simulated naira route's on-ramp; tests, previews and docs follow | Next (2026-12-13) |
+| 8 | **Wallet to wallet** (first part done 2026-12-12: the pay page's **Pay from my wallet** with any browser wallet, Rabby first, and `POST /api/pay/wallet`; the PIN screen is gone. Still to do: WalletConnect, the naira route, reading payments from the chain, the fallback QR). Full scope: the customer pays from their own wallet (pay page opens the wallet with the cNGN transfer filled in; WalletConnect and wallet links); the dashboard reads payments from the chain; the PIN goes; the demo wallet becomes the simulated naira route's on-ramp; tests, previews and docs follow | Next (2026-12-13) |
 | 9 | Counter checkout: the merchant sets the amount, every payment carries a reference | Planned, after 8 |
 | 10 | Spoken "received" alert, merchant phone app with push notifications | Planned |
 | 11 | Naira view, simulated cash-out to bank, refunds | Planned |
@@ -114,7 +114,8 @@ The suite drives every customer screen and error state, the receipt and the dash
 | `GET /api/payments?merchant={id}` | Public | A shop's payments today (the dashboard polls it every 2 seconds) |
 | `/pay/{merchantId}` | Public | The customer's pay page: amount, demo PIN, sending steps |
 | `/r/{paymentId}` | Public | A confirmed payment's receipt |
-| `POST /api/pay` | Public | Sends test cNGN from the Demo payer to a merchant (see below) |
+| `POST /api/pay/wallet` | Public | The pay page reports the hash of a payment the customer's own wallet sent; the server checks it on BSC Testnet (test cNGN into this shop's wallet, succeeded) and records it, so it lands on the dashboard and gets a receipt. Sends nothing |
+| `POST /api/pay` | Public | Sends test cNGN from the Demo payer to a merchant (see below). Not used by the pay page any more; it becomes the naira route |
 | `/dev/dashboard-preview?state=…` | Development only | Dashboard states with sample data; 404 in production |
 | `/dev/pay-preview?state=…` | Development only | Customer states with sample data; 404 in production |
 

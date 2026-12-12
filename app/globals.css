@@ -2217,3 +2217,26 @@ strong {
     padding: 20px;
   }
 }
+
+/* ---------- Customer: choosing a wallet, approving in it ---------- */
+.wallet-list {
+  display: grid;
+  gap: 10px;
+  padding: 0 4px;
+}
+.wallet-list__item {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.wallet-list__icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.steps__hint {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--t-13);
+  font-weight: 400;
+  color: var(--mute);
+}
