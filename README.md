@@ -1,6 +1,8 @@
 # xCEPT
 
-xCEPT is a QR checkout demo. A customer scans a merchant's QR code with their phone camera and pays in cNGN, the naira stablecoin. The payment lands in the merchant's own MetaMask wallet within seconds. The customer needs no wallet, app or gas.
+xCEPT is a QR checkout demo for cNGN, the naira stablecoin. A customer scans a merchant's QR code, their own wallet opens with the payment ready (the shop, the token and the amount filled in), they approve it, and the cNGN goes straight from their wallet into the merchant's own wallet within seconds. xCEPT never holds the money. A customer who only has naira can use the naira route instead: they pay naira and it arrives at the merchant as cNGN (simulated in this demo).
+
+> **Status, 2026-12-12: rewrite in progress.** On 2026-12-12 the customer flow changed to **wallet to wallet**: the customer pays from their own wallet. This README's opening sections describe that target. The code still runs the earlier flow, where a server-held "Demo payer" wallet paid for the customer after a demo PIN, and the reference sections below marked **(current code)** still describe it. Phase 8 below is the rewrite; the full list of code changes is in `../PLAN-wallets-and-supabase.md`.
 
 **This is a demo on BNB Smart Chain Testnet.** Every token is a test token and no real money moves. The "Demo · Test tokens, no real money" strip is on every screen.
 
@@ -15,37 +17,47 @@ xCEPT is a QR checkout demo. A customer scans a merchant's QR code with their ph
 | 5 | Customer pay page `/pay/{merchantId}`: PIN, rate limit, recording payments, receipt | Done |
 | 6 | Realtime: payments land on the dashboard and counter display as they confirm | Done |
 | 7 | Polish and rehearsal: states audit, accessibility and motion pass, Playwright tests, demo-day scripts, runbook | Done |
+| 8 | **Wallet to wallet:** the customer pays from their own wallet (pay page opens the wallet with the cNGN transfer filled in; WalletConnect and wallet links); the dashboard reads payments from the chain; the PIN goes; the demo wallet becomes the simulated naira route's on-ramp; tests, previews and docs follow | Next (2026-12-13) |
+| 9 | Counter checkout: the merchant sets the amount, every payment carries a reference | Planned, after 8 |
+| 10 | Spoken "received" alert, merchant phone app with push notifications | Planned |
+| 11 | Naira view, simulated cash-out to bank, refunds | Planned |
+| 12 | Gasless payments for customers | Planned |
+| 13 | WhatsApp receipt, end-of-day summary, CSV export, several tills, local languages | Planned |
+
+Phases 9 to 13 are detailed in section 8 of `../PLAN-wallets-and-supabase.md`. None starts until phase 8 is done.
 
 **Running a demo?** Start with [`RUNBOOK.md`](RUNBOOK.md) (preflight, faucet top-ups, resets, what to do when something fails) and [`REHEARSAL.md`](REHEARSAL.md) (scripts for a merchant in person, a partner or regulator room, and a recorded video).
 
-Scanning the QR code opens `/pay/{merchantId}`. Every payment is recorded before anything is sent, so it shows in today's ledger as "Sending…", and it lands on the merchant's screen the moment it confirms.
+Scanning the QR code opens `/pay/{merchantId}`. From there the customer's wallet does the paying; the payment lands on the merchant's screen the moment it confirms on-chain.
 
-## How it works
+## How it works (target, phase 8)
 
-- **No sign-in.** The demo runs one shop: `/dashboard` always shows the oldest merchant row (Mama T's Kitchen), read on the server with the secret key. There are no accounts, no `/login` and no `/signup`.
-- **The merchant** clicks **Connect MetaMask** on `/dashboard`. The app adds and switches MetaMask to BSC Testnet, then saves that address as the shop's wallet. Because anyone with the link can open the dashboard, the save only fills an empty wallet; once one is saved it can't be changed from the dashboard (clear `wallet_address` in Supabase to set a new one).
+- **The wallet is the login.** `/dashboard` opens on a sign-in card: connect MetaMask (switching to BSC Testnet), type the shop's name and area, and sign one free message. The server checks the signature and opens that wallet's shop. There are no emails or passwords, and nothing is kept in the browser: the sign-in lives in the page's memory, so leaving or reloading the page, Sign out, or switching MetaMask account signs the merchant out. The server does keep one merchant row per wallet (the customer's phone needs the shop's name and payout address), so a wallet always gets back the same shop and the same QR code.
+- **The merchant** clicks **Connect wallet** on `/dashboard` (MetaMask or Rabby). The app adds and switches the wallet to BSC Testnet, then saves that address as the shop's wallet. Because anyone with the link can open the dashboard, the save only fills an empty wallet; once one is saved it can't be changed from the dashboard (clear `wallet_address` in Supabase to set a new one).
 - **The balance** of test cNGN in the saved wallet is read on the server (`GET /api/balance`) every 4 seconds. It works without MetaMask open.
 - **The QR code** encodes `${NEXT_PUBLIC_SITE_URL}/pay/{merchantId}`. It stays locked until a wallet is saved. `/dashboard/counter` shows it full screen for the shop counter.
-- **The Demo payer** is one wallet the server controls. It pays every customer payment, so customers never need tokens or gas. Its private key lives only in environment variables.
-- **The customer** scans the QR code with their phone camera, picks an amount (up to ₦500), types the demo PIN printed on the screen and watches three steps: "Demo PIN checked", "Sending test cNGN from the demo wallet", "Confirmed on BNB Smart Chain Testnet". The receipt has its own address, `/r/{paymentId}`, so a refresh or a shared link shows it again.
-- **The landing.** The dashboard polls `GET /api/payments` (the demo shop's payments today, read on the server) every 2 seconds. When a row turns confirmed, the claim lands first ("+₦500.00 received", its number and time), and the proof reads "Finding its record…" for 600ms before it resolves to the hash, block and BscScan link. The new ledger row resolves in the same tick. The balance counts up over 700ms, the row takes a green tint for 2.8s, the tab title says "+₦500.00 received · xCEPT" for 5s, and screen readers hear it. Payments that arrive close together land as one. If the balance isn't on screen (scrolled away, or the browser tab is in the background), the landing waits and plays when it comes back into view. On the counter display, "₦500.00 received" and its proof replace the QR code for 6 seconds. With reduced motion nothing moves or counts: the claim and the "Finding its record…" beat still come first, the proof replaces it 600ms later, the balance jumps to its new figure and the row holds its tint without fading.
-- **Nothing missed.** Besides the 2-second poll, the dashboard reads today's payments again when the tab regains focus and when the browser comes back online.
+- **The customer, wallet route.** They scan the QR code, see the shop's name, pick an amount in naira and tap **Pay from my wallet**. On a phone the page opens in their wallet app's own browser (MetaMask and Trust Wallet links) or connects through WalletConnect. The page asks the wallet to switch to BSC Testnet, then to send one cNGN `transfer` of exactly that amount to the shop's saved wallet. The customer checks it and approves; their wallet signs it and pays the gas in tBNB. The page shows three steps, "Wallet connected", "Approve ₦500.00 in your wallet", "Confirmed on BNB Smart Chain Testnet", then the receipt. If the wallet is short of test cNGN or tBNB, the page says which, how to get it, and offers the naira route. xCEPT never holds customer funds or keys.
+- **The customer, naira route (simulated).** **Pay with naira** shows sample bank-transfer details under "Simulated: no naira is collected". On **I've sent it (simulated)**, the server's **demo on-ramp wallet** (the old Demo payer) sends the test cNGN to the shop's wallet, standing in for the licensed on-ramp a live version would need. This route keeps the ₦500 cap and the rate limit because it spends the demo wallet's tokens. Its private key lives only in environment variables.
+- **Recording a payment.** The pay page sends the transaction hash to the server, which checks it on-chain (cNGN, to this shop's wallet, the right amount, confirmed) before saving it. The receipt has its own address, `/r/{paymentId}`, so a refresh or a shared link shows it again.
+- **Fallback QR.** The counter can also show a plain "send cNGN to this address" QR that any wallet's scanner reads; the customer picks cNGN and types the amount themselves. The dashboard catches these by reading cNGN transfers into the shop's wallet.
+- **The landing.** The dashboard polls `GET /api/payments?merchant={id}` (the signed-in shop's payments today, read on the server) every 2 seconds. When a row turns confirmed, the claim lands first ("+₦500.00 received", its number and time), and the proof reads "Finding its record…" for 600ms before it resolves to the hash, block and BscScan link. The new ledger row resolves in the same tick. The balance counts up over 700ms, the row takes a green tint for 2.8s, the tab title says "+₦500.00 received · xCEPT" for 5s, and screen readers hear it. Payments that arrive close together land as one. If the balance isn't on screen (scrolled away, or the browser tab is in the background), the landing waits and plays when it comes back into view. On the counter display, "₦500.00 received" and its proof replace the QR code for 6 seconds. With reduced motion nothing moves or counts: the claim and the "Finding its record…" beat still come first, the proof replaces it 600ms later, the balance jumps to its new figure and the row holds its tint without fading.
+- **Nothing missed.** The dashboard also reads cNGN transfers into the shop's wallet from the chain, so a payment shows even if the customer's page closed before reporting it. Besides the 2-second poll, the dashboard reads today's payments again when the tab regains focus and when the browser comes back online.
 - **Every payment** links to its transaction on [testnet.bscscan.com](https://testnet.bscscan.com), so anyone can check it.
 
 ## Stack
 
 - Next.js 16 (App Router, Cache Components) with TypeScript, deployed on Vercel. In Next.js 16, `proxy.ts` replaces middleware.
 - Supabase for auth and Postgres (`@supabase/ssr`).
-- viem for chain reads and the transfer. wagmi and TanStack Query for MetaMask in the browser.
+- viem for chain reads and the naira route's transfer. wagmi and TanStack Query for wallets in the browser: the merchant's on the dashboard and the customer's on the pay page. WalletConnect (a reown.com project ID) for phone wallets (phase 8).
 - qrcode.react for the QR code.
-- Upstash Redis for rate limiting `POST /api/pay`.
+- Upstash Redis for rate limiting the naira route.
 - Vitest for unit tests, Playwright (Chromium) for end-to-end tests.
 
 Read [`AGENTS.md`](AGENTS.md) before changing code: this Next.js version differs from older ones, and its guides are in `node_modules/next/dist/docs/`.
 
 ## Run it locally
 
-You need Node.js 20.9 or newer and the accounts from [`SETUP.md`](SETUP.md): Supabase, Upstash, MetaMask with a Demo payer account holding test cNGN and tBNB.
+You need Node.js 20.9 or newer and the accounts from [`SETUP.md`](SETUP.md): Supabase, Upstash, a merchant wallet, a demo on-ramp wallet holding test cNGN and tBNB, and (to test the wallet route) a customer wallet holding test cNGN and tBNB.
 
 ```bash
 npm install
@@ -63,7 +75,7 @@ Set up the database and a test merchant with [`supabase/README.md`](supabase/REA
 npm run dev
 ```
 
-Open http://localhost:3000. It goes straight to the demo shop's dashboard.
+Open http://localhost:3000. It goes to the dashboard's sign-in: connect your wallet, name your shop and sign in.
 
 ### Scripts
 
@@ -91,22 +103,22 @@ npm run e2e
 
 The suite drives every customer screen and error state, the receipt and the dashboard's live landing (in normal and reduced motion), each at a phone size and a desktop size. It needs no account, no secrets and no transfer: every `POST /api/pay` is answered inside the browser by the test, and the pay flow runs on the dev-only preview route. The previews exist only under `next dev`, and Next allows one dev server per folder, so the suite reuses the dev server on port 3001 (or `E2E_PORT`) if one is running, and starts one there if not.
 
-## Routes
+## Routes (current code)
 
 | Route | Who | What |
 | --- | --- | --- |
 | `/` | Public | Sends visitors to `/dashboard` |
-| `/dashboard` | Public | The demo shop: wallet, balance, QR code, latest payment and today's ledger, demo wallet |
+| `/dashboard` | Wallet sign-in | Sign in with MetaMask, then the shop: wallet, balance, QR code, latest payment and today's ledger, demo wallet |
 | `/dashboard/counter` | Public | Full-screen QR code for the counter |
-| `GET /api/balance` | Public | The demo shop's test cNGN balance and the block it was read at |
-| `GET /api/payments` | Public | The demo shop's payments today (the dashboard polls it every 2 seconds) |
+| `GET /api/balance?address=0x…` | Public | A wallet's test cNGN balance and the block it was read at |
+| `GET /api/payments?merchant={id}` | Public | A shop's payments today (the dashboard polls it every 2 seconds) |
 | `/pay/{merchantId}` | Public | The customer's pay page: amount, demo PIN, sending steps |
 | `/r/{paymentId}` | Public | A confirmed payment's receipt |
 | `POST /api/pay` | Public | Sends test cNGN from the Demo payer to a merchant (see below) |
 | `/dev/dashboard-preview?state=…` | Development only | Dashboard states with sample data; 404 in production |
 | `/dev/pay-preview?state=…` | Development only | Customer states with sample data; 404 in production |
 
-### `POST /api/pay`
+### `POST /api/pay` (current code; in phase 8 it serves only the naira route, without a PIN)
 
 ```bash
 curl -X POST http://localhost:3000/api/pay -H 'Content-Type: application/json' \
@@ -151,7 +163,7 @@ Errors are `{ code, error }`, plus `paymentId`, `hash` and `explorer` once a pay
 
 Without the Upstash variables, development skips the rate limit with one warning; production refuses to pay (`MISCONFIGURED`). The log never holds the PIN or the request body.
 
-### Customer preview
+### Customer preview (current code)
 
 With `npm run dev` running, open `/dev/pay-preview?state=…` to see each customer screen with sample data: `pay`, `amount`, `over-cap`, `pin`, `wrong-pin`, `sending`, `sending-sent`, `sending-confirmed`, `receipt`, `receipt-missing`, `wallet-empty`, `rate-limited`, `busy`, `not-sent`, `not-confirmed`, `lost-connection`, `rpc-down`, `not-found`, `no-wallet`, `unavailable`, `loading`. Nothing there sends a request, except `live`, which runs the real flow against `/api/pay` with a sample merchant.
 
@@ -161,7 +173,7 @@ With `npm run dev` running, open `/dev/dashboard-preview` to see the dashboard w
 
 `landing` and `counter-landing` run the real feed and landing with no Supabase: **Simulate a confirmed payment** (or **Two, close together**) lands a sample payment. Add `&beat=8000` to hold the "Finding its record…" beat long enough for a screenshot, and `&capture=1` to make the spinners finite for a motion capture.
 
-### Watch a live payment land
+### Watch a live payment land (current code)
 
 1. Fill in `DEMO_PIN` (four digits) and `NEXT_PUBLIC_SITE_URL` (`http://localhost:3001` for a dev server on port 3001) in `.env.local`, then restart `npm run dev`.
 2. Apply both migrations in `supabase/migrations/` in the Supabase SQL editor, if you haven't.
@@ -169,7 +181,7 @@ With `npm run dev` running, open `/dev/dashboard-preview` to see the dashboard w
 4. Window two, side by side: open the pay page (**Copy pay link** on the QR card), pick ₦100 and type the demo PIN.
 5. Watch window one. The row appears as "Sending…", then the payment lands: the claim, then its proof a beat later, and the balance counts up. Switch window one to **Counter display** to see the large "received" overlay instead.
 
-## Project layout
+## Project layout (current code)
 
 ```
 app/
@@ -181,8 +193,8 @@ app/
     _wallet/               MetaMask connect flow and live balance
     _live/                 live feed (polls /api/payments), landing queue wiring, live pair, ledger and counter
     _ui/                   presentational pieces
-  api/balance/             the demo shop's on-chain balance
-  api/payments/            the demo shop's payments today
+  api/balance/             a wallet's on-chain balance
+  api/payments/            a shop's payments today
   api/pay/                 the payment route
   pay/[merchantId]/        customer pay page
   pay/_ui/                 pay flow, receipt, notices (client)
@@ -191,7 +203,8 @@ app/
   dev/pay-preview/
 lib/
   chain.ts                 viem clients, token reads, Demo payer
-  merchant.ts, payee.ts    the demo shop, and the payee lookup
+  merchant.ts, payee.ts    a wallet's shop, and the payee lookup
+  wallet-login.ts          the sign-in message, its time window, wallet → account id
   payments.ts              today's payments (the server's read)
   live-payments.ts         polled rows: what lands, and the pair/ledger view
   landing.ts               the landing queue, beats and count-up (timer-driven, tested)
@@ -210,13 +223,13 @@ e2e/                       Playwright tests (npm run e2e)
 
 ## Security notes
 
-- `PAYER_PRIVATE_KEY`, `SUPABASE_SECRET_KEY`, `UPSTASH_REDIS_REST_TOKEN` and `DEMO_PIN` are server-only secrets. Only variables starting with `NEXT_PUBLIC_` reach the browser.
-- There's no sign-in: anyone with the link can open the dashboard and see the demo shop's balance and today's payments (test tokens; every transfer is public on BscScan anyway). They can't change the shop's saved wallet: the dashboard only saves one while none is set. Add sign-in back before anything beyond a testnet demo.
+- `PAYER_PRIVATE_KEY` (the demo on-ramp wallet), `SUPABASE_SECRET_KEY`, `UPSTASH_REDIS_REST_TOKEN` and, until phase 8 removes it, `DEMO_PIN` are server-only secrets. Customer wallets' keys never touch xCEPT: the customer's wallet app signs. Only variables starting with `NEXT_PUBLIC_` reach the browser.
+- Sign-in is a signed message, checked on the server, so only a wallet's owner can open or rename its shop. There's no lasting session: the dashboard's reads (`/api/balance`, `/api/payments`) are public by address or shop id (test tokens; every transfer is public on BscScan anyway). A real product would add a signed session cookie and nonces from the server.
 - Errors are logged by name only, never with request bodies, PINs, keys or environment values.
-- The demo PIN is printed on the pay screen on purpose; the rate limit, the ₦500 cap and the demo wallet's small float are what bound the damage. Each customer page reads only what a security-definer function returns: the shop's name, area and whether it has a wallet, and a confirmed payment's receipt fields.
+- On the wallet route the customer approves every transfer in their own wallet, so xCEPT can't move anyone's tokens. The pay page builds the transfer to the shop's saved address, and the wallet shows that address before approval. On the naira route (and the current code's demo PIN), the rate limit, the ₦500 cap and the demo wallet's small float are what bound the damage. Each customer page reads only what a security-definer function returns: the shop's name, area and whether it has a wallet, and a confirmed payment's receipt fields.
 
 ## Design
 
 The UI follows the clickable concept and `DESIGN.md`, which sit next to this repo in the project folder rather than in it: Geist 400 and 600, Geist Mono only for on-chain proof (hashes, blocks), and a single green.
 
-Accessibility, checked in phase 7 at 390, 768 and 1440 px: text contrast is at least 4.5:1 (impeccable's detector found no low-contrast text); every control has a visible green focus ring; the amount and PIN keypads work from a keyboard (digits, Backspace, Enter to continue, Escape to go back); the amount, the PIN's progress ("2 of 4 digits entered"), errors and each landing are announced to screen readers; every control on the customer's phone answers a touch at least 44 px square; and with reduced motion nothing moves or counts, while every state (the "Finding its record…" beat included) still shows.
+Accessibility, checked in phase 7 at 390, 768 and 1440 px: text contrast is at least 4.5:1 (impeccable's detector found no low-contrast text); every control has a visible green focus ring; the amount keypad (and, until phase 8, the PIN keypad) works from a keyboard (digits, Backspace, Enter to continue, Escape to go back); the amount, the PIN's progress ("2 of 4 digits entered"), errors and each landing are announced to screen readers; every control on the customer's phone answers a touch at least 44 px square; and with reduced motion nothing moves or counts, while every state (the "Finding its record…" beat included) still shows.

@@ -26,13 +26,15 @@ If you ran only the first file, the pay page says "Payments aren't working right
 | Row-level security | A signed-in merchant reads and updates only their own row, and only `name`, `area` and `wallet_address`. They read only their own payments. Nobody but the server (secret key) can insert or change payments. |
 | `get_public_merchant(id)` | Returns only `id`, `name`, `area` and `has_wallet` (true or false, never the address), for the public pay page. |
 | `get_public_receipt(id)` | Returns one **confirmed** payment's receipt fields (number, amount, merchant name, hash, block, times) for `/r/{id}`. Pending and failed payments return nothing. |
-| `payer_lock`, `acquire_payer_lock`, `release_payer_lock` | A single-row lease so only one payment signs with the Demo payer at a time, across every server instance. Only the secret key can call them. A lease runs out after 75 s if its holder dies. |
+| `payer_lock`, `acquire_payer_lock`, `release_payer_lock` | A single-row lease so only one payment signs with the Demo payer (the naira route's demo on-ramp wallet from phase 8) at a time, across every server instance. Only the secret key can call them. A lease runs out after 75 s if its holder dies. |
 | `on_auth_user_created` trigger | Creates the merchant row when a user signs up. The shop name comes from the user's metadata `name` (or `shop_name`), the area from `area`; without them the part of the email before the @ is used. |
 | Realtime | Adds `payments` to the `supabase_realtime` publication for the live dashboard (phase 6). |
 
-## The app has no sign-in
+## Merchants sign in with their wallet
 
-The app has no `/login` or `/signup`: `/dashboard` always shows the **oldest** merchant row, read on the server with the secret key. The merchant row is still created by the `on_auth_user_created` trigger, so the demo shop starts as one Supabase user, added by hand below. Nobody signs in as that user. Turn **Allow new users to sign up** off in **Authentication → Sign In / Providers**: there's no page that uses it.
+The app has no `/login` or `/signup` and no passwords. A merchant connects MetaMask on `/dashboard` and signs a message; the server then makes (or reuses) a Supabase user for that wallet, with the admin API, and the `on_auth_user_created` trigger creates its merchant row. The user's id is derived from the wallet address and its email is a placeholder (`0x…@wallet.xcept.invalid`) that never receives mail. Nobody signs in to Supabase as these users. Turn **Allow new users to sign up** off in **Authentication → Sign In / Providers**: the admin API doesn't need it.
+
+The demo shop below is optional now: every wallet that signs in gets its own shop.
 
 ## Create the demo shop
 

@@ -4,6 +4,8 @@ These are the steps only you can do: they need your accounts, your wallet or you
 
 **Phase 1 is done when** the empty app is live on Vercel (you see the "Demo · Test tokens, no real money · BNB Smart Chain Testnet" strip and the xCEPT mark) **and** the Demo payer wallet holds test cNGN and tBNB.
 
+> **Since 2026-12-12 (wallet to wallet):** customers pay from their own wallets. The **Demo payer** below is still needed, but only as the **demo on-ramp wallet** for the simulated naira route. Phase 8 adds two things you'll need: a **customer test wallet** on your phone (step 11) and a **WalletConnect project ID** (step 12). `DEMO_PIN` goes away in phase 8.
+
 Keep one rule throughout: **the Demo payer private key goes into Vercel's environment variables, and nowhere else.** Not into code, not into a commit, not into a chat, not into a screenshot.
 
 ---
@@ -48,7 +50,7 @@ Keep one rule throughout: **the Demo payer private key goes into Vercel's enviro
 
 ## 5. Set up MetaMask: the Demo payer account and BSC Testnet
 
-1. In MetaMask, create a **second account** and name it **Demo payer**. Use it for test tokens only, never for real money.
+1. In MetaMask, create a **second account** and name it **Demo payer**. Use it for test tokens only, never for real money. (It's the server's demo on-ramp wallet: it pays naira-route payments only.)
 2. Open the network list and switch on **Show test networks** ([MetaMask help](https://support.metamask.io/configure/networks/how-to-view-testnets-in-metamask/)).
 3. Add **BNB Smart Chain Testnet**. The quickest way is [chainlist.org](https://chainlist.org) with **Include testnets** on: search "BNB Smart Chain Testnet" (chain 97) and click **Add to MetaMask**. To add it by hand instead:
    - Network name: BNB Smart Chain Testnet
@@ -91,8 +93,8 @@ Never paste the key into code, a commit, an issue, a chat (including with Claude
 | `CNGN_TOKEN_ADDRESS` | `0x9538F41EE9f9d5B5A9f3154f355B88f4B1372E89` |
 | `CNGN_DECIMALS` | `6` |
 | `RPC_URL` | `https://data-seed-prebsc-1-s1.bnbchain.org:8545` |
-| `DEMO_PIN` | a short PIN you choose, e.g. 4 digits |
-| `MAX_AMOUNT_NAIRA` | `500` |
+| `DEMO_PIN` | a short PIN you choose, e.g. 4 digits (removed in phase 8) |
+| `MAX_AMOUNT_NAIRA` | `500` (the naira route's cap from phase 8) |
 | `NEXT_PUBLIC_SITE_URL` | the deployed URL, e.g. `https://pay.example.ng` (see below) |
 | `NEXT_PUBLIC_SUPABASE_URL` | from step 3 |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | from step 3 |
@@ -100,6 +102,7 @@ Never paste the key into code, a commit, an issue, a chat (including with Claude
 | `UPSTASH_REDIS_REST_URL` | from step 4 |
 | `UPSTASH_REDIS_REST_TOKEN` | from step 4 |
 | `PAYER_PRIVATE_KEY` | already added in step 8 |
+| `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | phase 8: from step 12 |
 
 ### `NEXT_PUBLIC_SITE_URL` must be the deployed URL
 
@@ -134,3 +137,24 @@ Open `.env.local` in your editor and fill in the same values. `.env.local` is gi
 - [ ] All twelve variables are set in Vercel, and `.env.local` exists locally. `npm run demo:check` lists any that aren't.
 
 When all four are ticked, phase 2 (proving one transfer through `/api/pay`) can start.
+
+## 11. A customer test wallet on your phone (phase 8)
+
+On the wallet route the customer's own wallet pays, so you need one to demo and test with. Use a fresh wallet that never holds real funds.
+
+1. Install MetaMask or Trust Wallet on your phone and create a new wallet. Write the recovery phrase on paper; never type it anywhere else.
+2. Turn on **BNB Smart Chain Testnet** (chain 97), as in step 5.
+3. Add test cNGN as a token: `0x9538F41EE9f9d5B5A9f3154f355B88f4B1372E89`, 6 decimals.
+4. Claim **test cNGN** from the [cNGN faucet](https://cngn.co/faucet) and a little **tBNB** (0.01 is plenty) from the faucets in step 6, with this wallet's address.
+5. Check both balances show in the wallet app.
+
+`RUNBOOK.md` → "Prepare the customer phone" covers the demo-day version.
+
+## 12. A WalletConnect project ID (phase 8)
+
+WalletConnect lets the pay page connect to a phone wallet from any browser, not only from inside the wallet's own browser.
+
+1. Sign in at [cloud.reown.com](https://cloud.reown.com) (free) and create a project; name it xCEPT.
+2. Copy its **Project ID**. It's public (it starts with no secret prefix and ends up in the browser).
+3. Add it to Vercel as `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` and to `.env.local`, then redeploy.
+4. In the project's settings, add the deployed domain to the allowed domains.
