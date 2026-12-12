@@ -24,12 +24,12 @@ vi.mock("@/lib/chain", async (importOriginal) => {
 });
 
 const { POST } = await import("./route");
+const { resetPayerLockForTests } = await import("@/lib/payment-record");
 
 const MERCHANT_ID = "1279a95a-e79b-4737-adc0-fa3828ce0b13";
 const WALLET = "0xf3f4a6b1c2d3e4f5a6b7c8d9e0f1a2b3c4d58c96";
 const PAYER = "0x9848000000000000000000000000000000006fa7";
 const TOKEN = "0x9538F41EE9f9d5B5A9f3154f355B88f4B1372E89";
-const PIN = "4821"; // not 1234, so a leak is easy to spot
 const KEY = "6f1c2a9e-1b2c-4d5e-8f90-123456789abc";
 const SIGNED = "0x02f86b61018203e8843b9aca0083010000949538f41ee9f9d5b5a9f3154f355b88f4b1372e8980b844a9059cbb" as const;
 const HASH = keccak256(SIGNED);
@@ -196,9 +196,8 @@ function post(body: string, accept = "application/json") {
   );
 }
 
-type Body = { merchantId?: unknown; amount?: unknown; pin?: unknown; idempotencyKey?: unknown };
-const body = (over: Body = {}) =>
-  JSON.stringify({ merchantId: MERCHANT_ID, amount: "100", pin: PIN, idempotencyKey: KEY, ...over });
+type Body = { merchantId?: unknown; amount?: unknown; idempotencyKey?: unknown; [extra: string]: unknown };
+const body = (over: Body = {}) => JSON.stringify({ merchantId: MERCHANT_ID, amount: "100", idempotencyKey: KEY, ...over });
 const pay = (over: Body = {}, accept?: string) => post(body(over), accept);
 
 function logged() {
@@ -209,8 +208,8 @@ function logged() {
 }
 
 beforeEach(() => {
-  vi.stubEnv("DEMO_PIN", PIN);
   vi.stubEnv("MAX_AMOUNT_NAIRA", "500");
+  resetPayerLockForTests();
   for (const fn of ["error", "warn", "log", "info"] as const) vi.spyOn(console, fn).mockImplementation(() => {});
   db = fakeDb();
   chain = fakeChain();
@@ -220,8 +219,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Whatever happened, the PIN and the request body never reach the logs.
-  expect(logged()).not.toContain(PIN);
+  // Whatever happened, the request body never reaches the logs.
   expect(logged()).not.toContain(KEY);
   vi.useRealTimers();
   vi.unstubAllEnvs();
@@ -326,6 +324,33 @@ describe("POST /api/pay: the happy path", () => {
     expect((await b).status).toBe(200);
     expect(chain.walletClient.signTransaction).toHaveBeenCalledTimes(2);
   });
+
+  it("without the database lock (migration not run), still one at a time, in this server's memory", async () => {
+    db.failures.set("rpc.acquire_payer_lock", { code: "PGRST202", message: "no function" });
+    db.failures.set("rpc.release_payer_lock", { code: "PGRST202", message: "no function" });
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let first = true;
+    chain.publicClient.waitForTransactionReceipt.mockImplementation(async () => {
+      if (first) {
+        first = false;
+        await held;
+      }
+      return { status: "success", blockNumber: BLOCK };
+    });
+
+    const a = pay({ idempotencyKey: "key-cccccccc" });
+    await vi.waitFor(() => expect(chain.walletClient.signTransaction).toHaveBeenCalledTimes(1));
+    const b = pay({ idempotencyKey: "key-dddddddd" });
+    await new Promise((r) => setTimeout(r, 900));
+    expect(chain.walletClient.signTransaction).toHaveBeenCalledTimes(1);
+
+    release();
+    expect((await a).status).toBe(200);
+    expect((await b).status).toBe(200);
+    expect(chain.walletClient.signTransaction).toHaveBeenCalledTimes(2);
+    expect(logged()).toContain("using this server's memory");
+  });
 });
 
 describe("POST /api/pay: validation", () => {
@@ -341,8 +366,6 @@ describe("POST /api/pay: validation", () => {
     [{ amount: "0" }],
     [{ amount: 100 }],
     [{ merchantId: "mama-t" }],
-    [{ pin: "123" }],
-    [{ pin: 4821 }],
     [{ idempotencyKey: "short" }],
     [{ idempotencyKey: undefined }],
   ])("answers 400 to %j and looks nothing up", async (over) => {
@@ -380,25 +403,9 @@ describe("POST /api/pay: every failure path", () => {
     expect((await pay()).status).toBe(200);
   });
 
-  it("answers 403 to a wrong PIN and records nothing", async () => {
+  it("needs no PIN: an old body that still carries one pays the same", async () => {
     const res = await pay({ pin: "1234" });
-    expect(res.status).toBe(403);
-    expect(await res.json()).toMatchObject({ code: "WRONG_PIN" });
-    expect(getAdminClient).not.toHaveBeenCalled();
-    expect(db.payments).toHaveLength(0);
-  });
-
-  it("checks the PIN before the cap", async () => {
-    const res = await pay({ pin: "0000", amount: "900" });
-    expect(await res.json()).toMatchObject({ code: "WRONG_PIN" });
-  });
-
-  it("answers 500 when DEMO_PIN isn't set, naming the variable only", async () => {
-    vi.stubEnv("DEMO_PIN", "");
-    const res = await pay();
-    expect(res.status).toBe(500);
-    expect(await res.json()).toMatchObject({ code: "MISCONFIGURED" });
-    expect(logged()).toContain("DEMO_PIN is not set");
+    expect(res.status).toBe(200);
   });
 
   it("answers 422 over the cap", async () => {
@@ -451,7 +458,7 @@ describe("POST /api/pay: every failure path", () => {
     setup();
     const res = await pay();
     expect(res.status).toBe(503);
-    expect(await res.json()).toMatchObject({ code: "DEMO_WALLET_EMPTY" });
+    expect(await res.json()).toMatchObject({ code: "NAIRA_ROUTE_EMPTY" });
     expect(db.payments).toHaveLength(0);
     expect(chain.walletClient.signTransaction).not.toHaveBeenCalled();
   });
@@ -479,7 +486,7 @@ describe("POST /api/pay: every failure path", () => {
       .mockResolvedValueOnce(B(50) * B(10) ** B(6));
     const res = await pay();
     expect(res.status).toBe(503);
-    expect(await res.json()).toMatchObject({ code: "DEMO_WALLET_EMPTY" });
+    expect(await res.json()).toMatchObject({ code: "NAIRA_ROUTE_EMPTY" });
     expect(db.payments[0].status).toBe("failed");
     expect(chain.walletClient.signTransaction).not.toHaveBeenCalled();
     expect(db.lock.holder).toBeNull();

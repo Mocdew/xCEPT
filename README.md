@@ -2,7 +2,7 @@
 
 xCEPT is a QR checkout demo for cNGN, the naira stablecoin. A customer scans a merchant's QR code, their own wallet opens with the payment ready (the shop, the token and the amount filled in), they approve it, and the cNGN goes straight from their wallet into the merchant's own wallet within seconds. xCEPT never holds the money. A customer who only has naira can use the naira route instead: they pay naira and it arrives at the merchant as cNGN (simulated in this demo).
 
-> **Status, 2026-12-12: rewrite in progress.** On 2026-12-12 the customer flow changed to **wallet to wallet**: the customer pays from their own wallet. This README's opening sections describe that target. The code still runs the earlier flow, where a server-held "Demo payer" wallet paid for the customer after a demo PIN, and the reference sections below marked **(current code)** still describe it. Phase 8 below is the rewrite; the full list of code changes is in `../PLAN-wallets-and-supabase.md`.
+> **Status, 2026-12-12: wallet to wallet, mostly done.** Customers pay from their own wallet (any browser wallet, Rabby first, or a phone wallet app over WalletConnect), or take the simulated naira route. The demo PIN is gone. Still to do in phase 8: reading payments straight from the chain, and a "pay from any wallet" QR on the counter. The full list is in `../PLAN-wallets-and-supabase.md`.
 
 **This is a demo on BNB Smart Chain Testnet.** Every token is a test token and no real money moves. The "Demo · Test tokens, no real money" strip is on every screen.
 
@@ -17,7 +17,7 @@ xCEPT is a QR checkout demo for cNGN, the naira stablecoin. A customer scans a m
 | 5 | Customer pay page `/pay/{merchantId}`: PIN, rate limit, recording payments, receipt | Done |
 | 6 | Realtime: payments land on the dashboard and counter display as they confirm | Done |
 | 7 | Polish and rehearsal: states audit, accessibility and motion pass, Playwright tests, demo-day scripts, runbook | Done |
-| 8 | **Wallet to wallet** (first part done 2026-12-12: the pay page's **Pay from my wallet** with any browser wallet, Rabby first, and `POST /api/pay/wallet`; the PIN screen is gone. Still to do: WalletConnect, the naira route, reading payments from the chain, the fallback QR). Full scope: the customer pays from their own wallet (pay page opens the wallet with the cNGN transfer filled in; WalletConnect and wallet links); the dashboard reads payments from the chain; the PIN goes; the demo wallet becomes the simulated naira route's on-ramp; tests, previews and docs follow | Next (2026-12-13) |
+| 8 | **Wallet to wallet** (done 2026-12-12: **Pay from my wallet** with any browser wallet, Rabby first, or WalletConnect, checked and recorded by `POST /api/pay/wallet`; sign-in with any wallet; **Pay with naira**, the simulated naira route on `POST /api/pay`; the PIN is gone. Still to do: reading payments from the chain, the fallback QR). Full scope: the customer pays from their own wallet (pay page opens the wallet with the cNGN transfer filled in; WalletConnect and wallet links); the dashboard reads payments from the chain; the PIN goes; the demo wallet becomes the simulated naira route's on-ramp; tests, previews and docs follow | Mostly done |
 | 9 | Counter checkout: the merchant sets the amount, every payment carries a reference | Planned, after 8 |
 | 10 | Spoken "received" alert, merchant phone app with push notifications | Planned |
 | 11 | Naira view, simulated cash-out to bank, refunds | Planned |
@@ -103,42 +103,43 @@ npm run e2e
 
 The suite drives every customer screen and error state, the receipt and the dashboard's live landing (in normal and reduced motion), each at a phone size and a desktop size. It needs no account, no secrets and no transfer: every `POST /api/pay` is answered inside the browser by the test, and the pay flow runs on the dev-only preview route. The previews exist only under `next dev`, and Next allows one dev server per folder, so the suite reuses the dev server on port 3001 (or `E2E_PORT`) if one is running, and starts one there if not.
 
-## Routes (current code)
+## Routes
 
 | Route | Who | What |
 | --- | --- | --- |
 | `/` | Public | Sends visitors to `/dashboard` |
-| `/dashboard` | Wallet sign-in | Sign in with MetaMask, then the shop: wallet, balance, QR code, latest payment and today's ledger, demo wallet |
+| `/dashboard` | Wallet sign-in | Sign in with any wallet (Rabby, MetaMask, WalletConnect…), then the shop: wallet, balance, QR code, latest payment and today's ledger, the naira route's balance |
 | `/dashboard/counter` | Public | Full-screen QR code for the counter |
 | `GET /api/balance?address=0x…` | Public | A wallet's test cNGN balance and the block it was read at |
 | `GET /api/payments?merchant={id}` | Public | A shop's payments today (the dashboard polls it every 2 seconds) |
-| `/pay/{merchantId}` | Public | The customer's pay page: amount, demo PIN, sending steps |
+| `/pay/{merchantId}` | Public | The customer's pay page: amount, then **Pay from my wallet** or **Pay with naira** (simulated), and the steps |
 | `/r/{paymentId}` | Public | A confirmed payment's receipt |
 | `POST /api/pay/wallet` | Public | The pay page reports the hash of a payment the customer's own wallet sent; the server checks it on BSC Testnet (test cNGN into this shop's wallet, succeeded) and records it, so it lands on the dashboard and gets a receipt. Sends nothing |
-| `POST /api/pay` | Public | Sends test cNGN from the Demo payer to a merchant (see below). Not used by the pay page any more; it becomes the naira route |
+| `POST /api/pay` | Public | The naira route: the Demo payer sends the shop test cNGN for a customer who "paid naira" (see below) |
 | `/dev/dashboard-preview?state=…` | Development only | Dashboard states with sample data; 404 in production |
 | `/dev/pay-preview?state=…` | Development only | Customer states with sample data; 404 in production |
 
-### `POST /api/pay` (current code; in phase 8 it serves only the naira route, without a PIN)
+### `POST /api/pay`: the naira route
+
+The customer taps **Pay with naira**, sees a clearly labelled simulated bank transfer (no money moves), and taps **I've paid (simulated)**. The pay page then calls this route, and the Demo payer wallet, standing in for an on-ramp partner, sends the shop the test cNGN.
 
 ```bash
-curl -X POST http://localhost:3000/api/pay -H 'Content-Type: application/json' \
-  -d '{"merchantId":"<merchant id>","amount":"100","pin":"<DEMO_PIN>","idempotencyKey":"'"$(uuidgen)"'"}'
+curl -X POST http://localhost:3001/api/pay -H 'Content-Type: application/json' \
+  -d '{"merchantId":"<merchant id>","amount":"100","idempotencyKey":"'"$(uuidgen)"'"}'
 ```
 
-Body: `merchantId`, `amount` (naira as a string, up to `MAX_AMOUNT_NAIRA`), `pin` (four digits) and `idempotencyKey` (8–200 letters, digits, `-` or `_`; the pay page makes a UUID once per attempt). In order, the route:
+Body: `merchantId`, `amount` (naira as a string, up to `MAX_AMOUNT_NAIRA`) and `idempotencyKey` (8–200 letters, digits, `-` or `_`; the pay page makes a UUID once per attempt). In order, the route:
 
 1. validates the body;
-2. rate-limits the visitor with Upstash: 5 a minute and 40 a day per IP (hashed), wrong PINs included;
-3. checks the PIN against `DEMO_PIN` in constant time;
-4. checks the cap;
-5. looks up the merchant's saved wallet;
-6. answers a repeated `idempotencyKey` from its first payment, so a retry never pays twice;
-7. checks the demo wallet has the test cNGN and the tBNB for gas;
-8. records a `pending` payment;
-9. takes the payer lock, a lease row in Postgres, so two payments never sign at once on any server instance;
-10. checks the wallet again, signs, saves the transaction hash on the row, then broadcasts;
-11. waits for the receipt and marks the payment `confirmed` (hash, block, time) or `failed`.
+2. rate-limits the visitor with Upstash: 5 a minute and 40 a day per IP (hashed);
+3. checks the cap;
+4. looks up the merchant's saved wallet;
+5. answers a repeated `idempotencyKey` from its first payment, so a retry never pays twice;
+6. checks the Demo payer has the test cNGN and the tBNB for gas;
+7. records a `pending` payment;
+8. takes the payer lock, a lease row in Postgres, so two payments never sign at once on any server instance. If the phase 5 migration hasn't been run, it falls back to a lock in the server's memory (fine for one server, with a warning in the log);
+9. checks the wallet again, signs, saves the transaction hash on the row, then broadcasts;
+10. waits for the receipt and marks the payment `confirmed` (hash, block, time) or `failed`.
 
 It answers `{ paymentId, hash, explorer }` only once the transfer is confirmed. With `Accept: application/x-ndjson` a new payment streams one JSON line per step instead (`accepted`, `sent`, then `confirmed` or `error`); the pay page uses that for its steps.
 
@@ -148,25 +149,24 @@ Errors are `{ code, error }`, plus `paymentId`, `hash` and `explorer` once a pay
 | --- | --- | --- |
 | `INVALID_REQUEST` | 400 | Body isn't valid |
 | `RATE_LIMITED` | 429 | Too many attempts; see `Retry-After` |
-| `WRONG_PIN` | 403 | Not the demo PIN |
 | `OVER_CAP` | 422 | Above `MAX_AMOUNT_NAIRA` |
 | `UNKNOWN_MERCHANT` | 404 | No such merchant |
 | `NO_WALLET` | 409 | The merchant hasn't saved a wallet |
-| `DEMO_WALLET_EMPTY` | 503 | Not enough test cNGN or tBNB in the Demo payer |
+| `NAIRA_ROUTE_EMPTY` | 503 | Not enough test cNGN or tBNB in the Demo payer |
 | `KEY_REUSED` | 422 | That key belongs to a different payment |
 | `IN_PROGRESS` | 409 | The first request with this key hasn't sent yet |
-| `BUSY` | 503 | Another payment held the lock for 15 s |
+| `BUSY` | 503 | Another naira payment held the lock for 15 s |
 | `TX_FAILED` | 502 | Not sent, or reverted |
 | `NOT_CONFIRMED` | 504 | Sent, no receipt in time; retry with the same key to check again |
 | `CHAIN_UNAVAILABLE`, `DB_UNAVAILABLE` | 502 | BSC Testnet or Supabase didn't answer |
 | `RATE_LIMIT_UNAVAILABLE` | 503 | Upstash didn't answer; payments stop rather than run unlimited |
 | `MISCONFIGURED` | 500 | A server env var is missing; the log names it |
 
-Without the Upstash variables, development skips the rate limit with one warning; production refuses to pay (`MISCONFIGURED`). The log never holds the PIN or the request body.
+Without the Upstash variables, development skips the rate limit with one warning; production refuses to pay (`MISCONFIGURED`). The log never holds the request body.
 
-### Customer preview (current code)
+### Customer preview
 
-With `npm run dev` running, open `/dev/pay-preview?state=…` to see each customer screen with sample data: `pay`, `amount`, `over-cap`, `pin`, `wrong-pin`, `sending`, `sending-sent`, `sending-confirmed`, `receipt`, `receipt-missing`, `wallet-empty`, `rate-limited`, `busy`, `not-sent`, `not-confirmed`, `lost-connection`, `rpc-down`, `not-found`, `no-wallet`, `unavailable`, `loading`. Nothing there sends a request, except `live`, which runs the real flow against `/api/pay` with a sample merchant.
+With `npm run dev` running, open `/dev/pay-preview?state=…` to see each customer screen with sample data. The wallet route: `pay`, `amount`, `choose`, `no-wallet-here`, `wallet-connect`, `wallet-approve`, `wallet-confirming`, `wallet-confirmed`, `wallet-declined`, `wallet-no-cngn`, `wallet-no-gas`, `wallet-unknown-chain`, `wallet-error`, `not-confirmed`, `tx-failed`, `not-a-payment`, `lost-connection`. The naira route: `naira-over-cap`, `naira`, `naira-sending`, `naira-confirming`, `naira-confirmed`, `naira-empty`, `naira-busy`, `naira-rate-limited`, `naira-not-confirmed`, `naira-lost-connection`, `naira-not-sent`. And: `receipt`, `receipt-missing`, `not-found`, `no-wallet`, `unavailable`, `loading`. Nothing there sends a request, except `live`, which runs the real flow with a sample merchant.
 
 ### Dashboard preview
 
@@ -174,15 +174,15 @@ With `npm run dev` running, open `/dev/dashboard-preview` to see the dashboard w
 
 `landing` and `counter-landing` run the real feed and landing with no Supabase: **Simulate a confirmed payment** (or **Two, close together**) lands a sample payment. Add `&beat=8000` to hold the "Finding its record…" beat long enough for a screenshot, and `&capture=1` to make the spinners finite for a motion capture.
 
-### Watch a live payment land (current code)
+### Watch a live payment land
 
-1. Fill in `DEMO_PIN` (four digits) and `NEXT_PUBLIC_SITE_URL` (`http://localhost:3001` for a dev server on port 3001) in `.env.local`, then restart `npm run dev`.
+1. Set `NEXT_PUBLIC_SITE_URL` (`http://localhost:3001` for a dev server on port 3001) in `.env.local`, then restart `npm run dev`.
 2. Apply both migrations in `supabase/migrations/` in the Supabase SQL editor, if you haven't.
-3. Window one: open `/dashboard` and connect MetaMask if the shop has no saved wallet yet.
-4. Window two, side by side: open the pay page (**Copy pay link** on the QR card), pick ₦100 and type the demo PIN.
+3. Window one: open `/dashboard`, **Connect wallet**, name the shop and sign.
+4. Window two, side by side: open the pay page (**Copy pay link** on the QR card) and pick ₦100. Then **Pay from my wallet** (a second account with test cNGN and a little tBNB) or **Pay with naira** (nothing needed).
 5. Watch window one. The row appears as "Sending…", then the payment lands: the claim, then its proof a beat later, and the balance counts up. Switch window one to **Counter display** to see the large "received" overlay instead.
 
-## Project layout (current code)
+## Project layout
 
 ```
 app/
@@ -196,7 +196,7 @@ app/
     _ui/                   presentational pieces
   api/balance/             a wallet's on-chain balance
   api/payments/            a shop's payments today
-  api/pay/                 the payment route
+  api/pay/                 the naira route; api/pay/wallet/ records wallet payments
   pay/[merchantId]/        customer pay page
   pay/_ui/                 pay flow, receipt, notices (client)
   r/[paymentId]/           receipt page
@@ -211,7 +211,9 @@ lib/
   landing.ts               the landing queue, beats and count-up (timer-driven, tested)
   payment-record.ts        payment rows and the payer lock
   pay-errors.ts            /api/pay error codes, shared with the pay page
-  pin.ts, rate-limit.ts    demo PIN check, Upstash limits
+  rate-limit.ts            Upstash limits for the naira route
+  wallet-payment.ts        checks a customer's wallet transfer on-chain
+  wallet-list.ts, walletconnect.ts   which wallets to offer, and WalletConnect
   public-pages.ts          pay page and receipt lookups
   wallet*.ts, format.ts …  pure helpers, each with a .test.ts
   supabase/                admin (secret key) and public (publishable key) clients
@@ -224,13 +226,13 @@ e2e/                       Playwright tests (npm run e2e)
 
 ## Security notes
 
-- `PAYER_PRIVATE_KEY` (the demo on-ramp wallet), `SUPABASE_SECRET_KEY`, `UPSTASH_REDIS_REST_TOKEN` and, until phase 8 removes it, `DEMO_PIN` are server-only secrets. Customer wallets' keys never touch xCEPT: the customer's wallet app signs. Only variables starting with `NEXT_PUBLIC_` reach the browser.
+- `PAYER_PRIVATE_KEY` (the demo on-ramp wallet), `SUPABASE_SECRET_KEY`, and `UPSTASH_REDIS_REST_TOKEN` are server-only secrets. Customer wallets' keys never touch xCEPT: the customer's wallet app signs. Only variables starting with `NEXT_PUBLIC_` reach the browser.
 - Sign-in is a signed message, checked on the server, so only a wallet's owner can open or rename its shop. There's no lasting session: the dashboard's reads (`/api/balance`, `/api/payments`) are public by address or shop id (test tokens; every transfer is public on BscScan anyway). A real product would add a signed session cookie and nonces from the server.
-- Errors are logged by name only, never with request bodies, PINs, keys or environment values.
-- On the wallet route the customer approves every transfer in their own wallet, so xCEPT can't move anyone's tokens. The pay page builds the transfer to the shop's saved address, and the wallet shows that address before approval. On the naira route (and the current code's demo PIN), the rate limit, the ₦500 cap and the demo wallet's small float are what bound the damage. Each customer page reads only what a security-definer function returns: the shop's name, area and whether it has a wallet, and a confirmed payment's receipt fields.
+- Errors are logged by name only, never with request bodies, keys or environment values.
+- On the wallet route the customer approves every transfer in their own wallet, so xCEPT can't move anyone's tokens. The pay page builds the transfer to the shop's saved address, and the wallet shows that address before approval. On the naira route the rate limit, the ₦500 cap and the demo wallet's small float are what bound the damage. Each customer page reads only what a security-definer function returns: the shop's name, area and whether it has a wallet, and a confirmed payment's receipt fields.
 
 ## Design
 
 The UI follows the clickable concept and `DESIGN.md`, which sit next to this repo in the project folder rather than in it: Geist 400 and 600, Geist Mono only for on-chain proof (hashes, blocks), and a single green.
 
-Accessibility, checked in phase 7 at 390, 768 and 1440 px: text contrast is at least 4.5:1 (impeccable's detector found no low-contrast text); every control has a visible green focus ring; the amount keypad (and, until phase 8, the PIN keypad) works from a keyboard (digits, Backspace, Enter to continue, Escape to go back); the amount, the PIN's progress ("2 of 4 digits entered"), errors and each landing are announced to screen readers; every control on the customer's phone answers a touch at least 44 px square; and with reduced motion nothing moves or counts, while every state (the "Finding its record…" beat included) still shows.
+Accessibility, checked in phase 7 at 390, 768 and 1440 px: text contrast is at least 4.5:1 (impeccable's detector found no low-contrast text); every control has a visible green focus ring; the amount keypad works from a keyboard (digits, Backspace, Enter to pay from your wallet); the amount, each payment step, errors and each landing are announced to screen readers; every control on the customer's phone answers a touch at least 44 px square; and with reduced motion nothing moves or counts, while every state (the "Finding its record…" beat included) still shows.

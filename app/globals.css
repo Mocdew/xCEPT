@@ -1788,82 +1788,6 @@ strong {
   text-align: center;
 }
 
-/* PIN */
-.pin__head {
-  margin-top: 16px;
-  text-align: center;
-}
-.pin__summary {
-  margin-top: 6px;
-  font-size: var(--t-14);
-  color: var(--mute);
-}
-.pin__summary strong {
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.pin__dots {
-  display: flex;
-  justify-content: center;
-  gap: 18px;
-  margin: 28px 0 8px;
-}
-.pin__dots span {
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--ink-2);
-  border-radius: 50%;
-  transition:
-    background-color 120ms var(--ease),
-    border-color 120ms var(--ease),
-    transform 120ms var(--ease);
-}
-.pin__dots span.is-filled {
-  border-color: var(--ink);
-  background: var(--ink);
-  transform: scale(1.08);
-}
-.pin__dots[data-error="true"] {
-  animation: shake 340ms var(--ease);
-}
-.pin__dots[data-error="true"] span {
-  border-color: var(--danger);
-}
-.pin__status {
-  min-height: 20px;
-  font-size: var(--t-13);
-  color: var(--danger);
-  text-align: center;
-}
-.pin__demo {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin-top: 10px;
-  padding: 12px 14px;
-  border-radius: var(--r-lg);
-  background: var(--panel);
-  font-size: var(--t-13);
-  color: var(--ink-2);
-}
-.pin__demo .ic {
-  margin-top: 1px;
-}
-.pin__demo-label {
-  font-weight: 600;
-  color: var(--ink);
-}
-.pin__demo-code {
-  margin-left: 6px;
-  font-size: var(--t-15);
-  letter-spacing: 0.24em;
-  font-variant-numeric: tabular-nums;
-}
-.pin .keypad {
-  margin-top: auto;
-  padding-top: 12px;
-}
-
 /* Sending */
 .sending {
   justify-content: center;
@@ -2255,4 +2179,54 @@ strong {
 }
 .wallet-choices .linkbtn {
   justify-self: start;
+}
+
+/* Naira route: the simulated bank transfer. */
+.cfoot__note[data-error="true"] {
+  color: var(--warn);
+}
+.naira__card {
+  display: grid;
+  gap: 14px;
+  margin: 20px 4px 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.naira__badge {
+  justify-self: start;
+  padding: 3px 10px;
+  border: 1px solid var(--warn-line);
+  border-radius: 999px;
+  background: var(--warn-tint);
+  color: var(--warn);
+  font-size: var(--t-12);
+  font-weight: 600;
+}
+.naira__rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.naira__rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--t-14);
+}
+.naira__rows dt {
+  color: var(--mute);
+}
+.naira__rows dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+.naira__text {
+  font-size: var(--t-13);
+  color: var(--mute);
+}
+.cscreen.naira .cfoot {
+  margin-top: auto;
 }

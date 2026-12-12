@@ -24,6 +24,7 @@ const MERCHANT = {
   walletAddress: "0xf3f4a6b1c2d3e4f5a6b7c8d9e0f1a2b3c4d58c96",
 } as const;
 const TOKEN = { address: "0x9538F41EE9f9d5B5A9f3154f355B88f4B1372E89", decimals: 6 } as const;
+const NAIRA = { cap: "500" } as const;
 const HASH = "0x8f2c4d1a7e3b9c05f6a2d8e1b4c7f0a3d6e9b2c5f8a1d4e7b0c3f6a9d2e59b1e";
 const EXPLORER = `https://testnet.bscscan.com/tx/${HASH}`;
 
@@ -63,8 +64,34 @@ const FLOW: Record<string, PayPreview> = {
   "tx-failed": { screen: "fail", fail: { kind: "TX_FAILED", hash: HASH, explorer: EXPLORER } },
   "not-a-payment": { screen: "fail", fail: { kind: "NOT_A_PAYMENT", hash: HASH, explorer: EXPLORER } },
   "lost-connection": { screen: "fail", fail: { kind: "NETWORK" } },
+  "naira-over-cap": { screen: "pay", amount: "2500" },
+  naira: { screen: "naira", route: "naira", amount: "500" },
+  "naira-sending": { screen: "wallet", route: "naira", amount: "500", steps: ["done", "active", "pending"] },
+  "naira-confirming": {
+    screen: "wallet",
+    route: "naira",
+    amount: "500",
+    steps: ["done", "done", "active"],
+    proof: "0x8f2c…9b1e",
+  },
+  "naira-confirmed": {
+    screen: "wallet",
+    route: "naira",
+    amount: "500",
+    steps: ["done", "done", "done"],
+    proof: "0x8f2c…9b1e · block 147,805,431 · 3.2s",
+  },
+  "naira-empty": { screen: "fail", fail: { kind: "NAIRA_ROUTE_EMPTY", route: "naira" } },
+  "naira-busy": { screen: "fail", fail: { kind: "BUSY", route: "naira" } },
+  "naira-rate-limited": { screen: "fail", fail: { kind: "RATE_LIMITED", route: "naira" } },
+  "naira-not-confirmed": {
+    screen: "fail",
+    fail: { kind: "NOT_CONFIRMED", route: "naira", hash: HASH, explorer: EXPLORER },
+  },
+  "naira-lost-connection": { screen: "fail", fail: { kind: "NETWORK", route: "naira" } },
+  "naira-not-sent": { screen: "fail", fail: { kind: "TX_FAILED", route: "naira" } },
 };
-// "live": the real flow with no preview prop: it really talks to a wallet and POSTs /api/pay/wallet.
+// "live": the real flow with no preview prop: it really talks to a wallet and POSTs /api/pay/wallet or /api/pay.
 // For checking the client by hand (stub fetch in the console); never in production.
 const OTHER = ["live", "receipt", "receipt-missing", "not-found", "no-wallet", "unavailable", "loading"] as const;
 const PAY_PREVIEW_STATES = [...Object.keys(FLOW), ...OTHER];
@@ -86,7 +113,7 @@ function Preview({ state }: { state: string }) {
     return (
       <CustomerFrame>
         <PayWalletProviders>
-          <PayFlow key={state} merchant={MERCHANT} token={TOKEN} preview={FLOW[state]} />
+          <PayFlow key={state} merchant={MERCHANT} token={TOKEN} naira={NAIRA} preview={FLOW[state]} />
         </PayWalletProviders>
       </CustomerFrame>
     );
@@ -96,7 +123,7 @@ function Preview({ state }: { state: string }) {
       return (
         <CustomerFrame>
           <PayWalletProviders>
-            <PayFlow merchant={MERCHANT} token={TOKEN} />
+            <PayFlow merchant={MERCHANT} token={TOKEN} naira={NAIRA} />
           </PayWalletProviders>
         </CustomerFrame>
       );

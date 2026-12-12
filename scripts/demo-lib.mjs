@@ -54,7 +54,6 @@ export const ENV_VARS = [
   { name: "CNGN_TOKEN_ADDRESS" },
   { name: "CNGN_DECIMALS" },
   { name: "RPC_URL" },
-  { name: "DEMO_PIN", secret: true },
   { name: "MAX_AMOUNT_NAIRA" },
   { name: "NEXT_PUBLIC_SITE_URL" },
   { name: "NEXT_PUBLIC_SUPABASE_URL" },
@@ -62,6 +61,7 @@ export const ENV_VARS = [
   { name: "SUPABASE_SECRET_KEY", secret: true },
   { name: "UPSTASH_REDIS_REST_URL" },
   { name: "UPSTASH_REDIS_REST_TOKEN", secret: true },
+  { name: "NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID" },
 ];
 
 const isHttpUrl = (v) => {
@@ -82,6 +82,9 @@ export function checkEnv(env) {
   const get = (name) => (env[name] ?? "").trim();
   return ENV_VARS.map(({ name }) => {
     const v = get(name);
+    if (!v && name === "NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID") {
+      return { name, level: "warn", note: "empty: only browser wallets can pay, not phone wallet apps" };
+    }
     if (!v) return { name, level: "fail", note: "empty" };
     switch (name) {
       case "PAYER_PRIVATE_KEY":
@@ -96,8 +99,10 @@ export function checkEnv(env) {
           : { name, level: "fail", note: "not a 0x address" };
       case "CNGN_DECIMALS":
         return v === "6" ? { name, level: "ok", note: "6" } : { name, level: "warn", note: "test cNGN uses 6" };
-      case "DEMO_PIN":
-        return /^\d{4}$/.test(v) ? { name, level: "ok", note: "4 digits" } : { name, level: "fail", note: "must be 4 digits" };
+      case "NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID":
+        return /^[0-9a-f]{32}$/.test(v)
+          ? { name, level: "ok", note: "set" }
+          : { name, level: "fail", note: "not a 32-character Reown project ID" };
       case "MAX_AMOUNT_NAIRA":
         return /^[1-9]\d*$/.test(v) ? { name, level: "ok", note: "set" } : { name, level: "fail", note: "not a whole number" };
       case "NEXT_PUBLIC_SITE_URL": {

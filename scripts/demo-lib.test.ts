@@ -30,7 +30,6 @@ describe("checkEnv", () => {
     CNGN_TOKEN_ADDRESS: "0x9538F41EE9f9d5B5A9f3154f355B88f4B1372E89",
     CNGN_DECIMALS: "6",
     RPC_URL: "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
-    DEMO_PIN: "4821",
     MAX_AMOUNT_NAIRA: "500",
     NEXT_PUBLIC_SITE_URL: "https://xcept.ng",
     NEXT_PUBLIC_SUPABASE_URL: "https://abc.supabase.co",
@@ -38,6 +37,7 @@ describe("checkEnv", () => {
     SUPABASE_SECRET_KEY: "sb_secret_sample",
     UPSTASH_REDIS_REST_URL: "https://x.upstash.io",
     UPSTASH_REDIS_REST_TOKEN: "AXq9-upstash-sample",
+    NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: "0123456789abcdef0123456789abcdef",
   };
 
   it("passes a complete setup and covers every variable", () => {
@@ -47,7 +47,7 @@ describe("checkEnv", () => {
   });
 
   it("never puts a value in a note", () => {
-    const secretish = { ...good, DEMO_PIN: "12345", PAYER_PRIVATE_KEY: "nothex", NEXT_PUBLIC_SITE_URL: "http://localhost:3001" };
+    const secretish = { ...good, PAYER_PRIVATE_KEY: "nothex", NEXT_PUBLIC_SITE_URL: "http://localhost:3001" };
     const values = ENV_VARS.filter((v) => v.secret || v.name.endsWith("_KEY") || v.name === "NEXT_PUBLIC_SITE_URL").map(
       (v) => secretish[v.name as keyof typeof secretish],
     );
@@ -58,8 +58,8 @@ describe("checkEnv", () => {
 
   it("flags empty, malformed and phone-unfriendly values", () => {
     const by = (env: Record<string, string>) => Object.fromEntries(checkEnv(env).map((r) => [r.name, r.level]));
-    expect(by({ ...good, DEMO_PIN: "" }).DEMO_PIN).toBe("fail");
-    expect(by({ ...good, DEMO_PIN: "12a4" }).DEMO_PIN).toBe("fail");
+    expect(by({ ...good, NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: "" }).NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID).toBe("warn");
+    expect(by({ ...good, NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: "abc" }).NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID).toBe("fail");
     expect(by({ ...good, NEXT_PUBLIC_SITE_URL: "http://localhost:3001" }).NEXT_PUBLIC_SITE_URL).toBe("warn");
     expect(by({ ...good, NEXT_PUBLIC_SITE_URL: "https://xcept.ng/" }).NEXT_PUBLIC_SITE_URL).toBe("warn");
     expect(by({ ...good, NEXT_PUBLIC_SITE_URL: "http://xcept.ng" }).NEXT_PUBLIC_SITE_URL).toBe("warn");

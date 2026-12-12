@@ -30,7 +30,6 @@ import {
   recordHash,
   releasePayerLock,
 } from "@/lib/payment-record";
-import { pinMatches, readDemoPin } from "@/lib/pin";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getAdminClient, type AdminClient } from "@/lib/supabase/admin";
 import type { PaymentRecord } from "@/lib/supabase/database.types";
@@ -74,7 +73,7 @@ function outcomeResponse(outcome: Outcome) {
   return errorResponse(outcome.code, { paymentId, hash, explorer });
 }
 
-/** Log an error by stage, name and short message only: never the body, the PIN, env or keys. */
+/** Log an error by stage, name and short message only: never the body, env or keys. */
 function logError(stage: string, err: unknown) {
   if (err instanceof BaseError) {
     console.error(`[api/pay] ${stage}: ${err.name}: ${err.shortMessage}`);
@@ -88,13 +87,13 @@ function logError(stage: string, err: unknown) {
 const explorerUrl = (hash: string) => `${EXPLORER_TX_URL}${hash}`;
 
 /**
- * Send `amount` naira of test cNGN from the Demo payer wallet to the merchant
- * `merchantId`'s saved wallet, and report success only once the transfer is
- * confirmed on chain.
+ * The naira route. The customer pays in naira (simulated: no money moves in
+ * this demo), and the naira route's wallet (the Demo payer, standing in for an
+ * on-ramp partner) sends the shop `amount` naira of test cNGN. Success is
+ * reported only once the transfer is confirmed on chain.
  *
- * Body: `{ merchantId, amount, pin, idempotencyKey }`. In order: validate,
- * rate-limit the visitor, check the demo PIN (constant time), check the cap,
- * look up the merchant, answer a repeated key from its payment, check the demo
+ * Body: `{ merchantId, amount, idempotencyKey }`. In order: validate,
+ * rate-limit the visitor, check the cap, look up the merchant, answer a repeated key from its payment, check the demo
  * wallet, record a `pending` payment, take the payer lock, sign, save the hash,
  * send, wait for the receipt, then mark the payment `confirmed` or `failed`.
  *
@@ -106,7 +105,7 @@ const explorerUrl = (hash: string) => `${EXPLORER_TX_URL}${hash}`;
 export async function POST(request: Request) {
   const started = Date.now();
 
-  // 1. Parse and validate. Never log the body: it carries the PIN.
+  // 1. Parse and validate. Never log the body.
   let raw: unknown;
   try {
     raw = await request.json();
@@ -117,7 +116,7 @@ export async function POST(request: Request) {
   if (!parsed.success) return errorResponse("INVALID_REQUEST");
   const input = parsed.data;
 
-  // 2. Rate limit, per visitor. Every attempt counts, wrong PINs included.
+  // 2. Rate limit, per visitor. Every attempt counts.
   const limit = await checkRateLimit(request.headers);
   if (limit.kind === "limited") {
     return errorResponse("RATE_LIMITED", {}, { "Retry-After": String(limit.retryAfterSeconds) });
@@ -131,17 +130,7 @@ export async function POST(request: Request) {
     return errorResponse("MISCONFIGURED");
   }
 
-  // 3. The demo PIN.
-  let demoPin: string;
-  try {
-    demoPin = readDemoPin();
-  } catch (err) {
-    logError("config", err);
-    return errorResponse("MISCONFIGURED");
-  }
-  if (!pinMatches(input.pin, demoPin)) return errorResponse("WRONG_PIN");
-
-  // 4. The cap.
+  // 3. The cap: the naira route spends the demo's own test cNGN.
   const maxNaira = process.env.MAX_AMOUNT_NAIRA?.trim() || "500";
   try {
     if (isOverCap(input.amount, maxNaira)) return errorResponse("OVER_CAP");
@@ -150,7 +139,7 @@ export async function POST(request: Request) {
     return errorResponse("MISCONFIGURED");
   }
 
-  // 5. The merchant to pay: their saved wallet, read with the secret key.
+  // 4. The merchant to pay: their saved wallet, read with the secret key.
   let admin: AdminClient;
   let payee: PayeeLookup;
   try {
@@ -185,16 +174,16 @@ export async function POST(request: Request) {
   }
   if (existing) return outcomeResponse(await resumePayment(admin, chain, existing, input, amountKobo));
 
-  // 6. Can the demo wallet cover it (test cNGN, and tBNB for gas)?
+  // 5. Can the naira route's wallet cover it (test cNGN, and tBNB for gas)?
   try {
     const check = await checkPayer(chain, to, value);
-    if (!check.ok) return errorResponse("DEMO_WALLET_EMPTY");
+    if (!check.ok) return errorResponse("NAIRA_ROUTE_EMPTY");
   } catch (err) {
     logError("preflight", err);
     return errorResponse("CHAIN_UNAVAILABLE");
   }
 
-  // 7. Record the payment as pending before anything is signed.
+  // 6. Record the payment as pending before anything is signed.
   let payment: PaymentRecord;
   try {
     const inserted = await insertPendingPayment(admin, {
@@ -211,7 +200,7 @@ export async function POST(request: Request) {
     return errorResponse("DB_UNAVAILABLE");
   }
 
-  // 8–10 run in sendPayment. Plain JSON waits for the outcome; the stream
+  // 7–9 run in sendPayment. Plain JSON waits for the outcome; the stream
   // reports each step. Either way the work finishes even if the visitor leaves.
   const run = (emit: (event: PayEvent) => void) =>
     sendPayment({ admin, chain, payment, to, value, started, emit });
@@ -325,7 +314,7 @@ async function confirm(
   };
 }
 
-/** 8–10: lock, re-check, sign, record the hash, send, wait, settle the row. */
+/** 7–9: lock, re-check, sign, record the hash, send, wait, settle the row. */
 async function sendPayment(args: {
   admin: AdminClient;
   chain: Chain;
@@ -339,7 +328,7 @@ async function sendPayment(args: {
   const { account, token, publicClient, walletClient } = chain;
   const paymentId = payment.id;
 
-  // 8. One payment signs at a time, across every server instance.
+  // 7. One payment signs at a time, across every server instance.
   let locked: boolean;
   try {
     locked = await acquirePayerLock(admin, paymentId, LOCK_WAIT_MS);
@@ -365,10 +354,10 @@ async function sendPayment(args: {
     }
     if (!check.ok) {
       await markFailedQuietly(admin, paymentId);
-      return fail("DEMO_WALLET_EMPTY", { paymentId });
+      return fail("NAIRA_ROUTE_EMPTY", { paymentId });
     }
 
-    // 9. Sign first, so the hash is on record before anything is broadcast.
+    // 8. Sign first, so the hash is on record before anything is broadcast.
     let signed: Hex;
     try {
       const prepared = await walletClient.prepareTransactionRequest({
@@ -410,7 +399,7 @@ async function sendPayment(args: {
     }
     emit({ type: "sent", paymentId, hash, explorer: explorerUrl(hash) });
 
-    // 10. Success only once the receipt is in.
+    // 9. Success only once the receipt is in.
     try {
       const receipt = await publicClient.waitForTransactionReceipt({
         hash,

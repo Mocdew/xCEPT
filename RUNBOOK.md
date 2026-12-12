@@ -2,7 +2,7 @@
 
 What to do before, during and between demos, and when something fails. The scripts for each scenario are in [`REHEARSAL.md`](REHEARSAL.md).
 
-> **Status, 2026-12-12:** this runbook is for the wallet-to-wallet flow decided on 2026-12-12. The customer pays from their own wallet; the server's demo wallet now only stands in for the on-ramp on the simulated naira route. Until the code rewrite lands, the app still runs the older demo-PIN flow, and `demo:check` and the customer error messages below may not match yet.
+> **Status, 2026-12-12:** this runbook is for the wallet-to-wallet flow decided on 2026-12-12. The customer pays from their own wallet; the server's demo wallet now only stands in for the on-ramp on the simulated naira route. The code rewrite has landed and the demo PIN is gone; if a customer message below doesn't match the app, the app is right.
 
 **Two routes, two wallets to keep funded:**
 

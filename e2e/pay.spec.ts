@@ -13,7 +13,9 @@ import {
   fakeChain,
   fakeWallet,
   listedWallets,
+  mockNaira,
   mockWalletReport,
+  NAIRA_STREAM,
   openPay,
   pickWalletIfAsked,
   stubReceiptPage,
@@ -277,6 +279,139 @@ test.describe("paying from a wallet", () => {
         page.getByRole("button", { name: "Copy link" }),
       ).toBeVisible();
     }
+  });
+});
+
+test.describe("paying with naira (simulated)", () => {
+  test("simulated transfer, three steps, then the receipt; no PIN", async ({
+    page,
+  }) => {
+    const bodies = await mockNaira(page, { stream: NAIRA_STREAM });
+    await stubReceiptPage(page);
+    await openPay(page);
+    await tapKeys(page, "200");
+    await page.getByRole("button", { name: "Pay with naira" }).click();
+
+    await expect(
+      page.getByRole("heading", { name: "Pay ₦200.00 with naira" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Simulated bank transfer · no real money moves"),
+    ).toBeVisible();
+    await expect(page.locator(".naira__rows dd").nth(2)).toHaveText(
+      /^XCP-[0-9A-F]{6}$/,
+    );
+    await page.getByRole("button", { name: "I've paid (simulated)" }).click();
+
+    await expect(page.locator(".steps--send li")).toHaveText([
+      "Naira received (simulated)",
+      "Sending ₦200.00 in test cNGN to Mama T's Kitchen",
+      /^Confirmed on BNB Smart Chain Testnet/,
+    ]);
+    await page.waitForURL(`**/r/${PAYMENT_ID}`);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ merchantId: MERCHANT_ID, amount: "200" });
+    expect(bodies[0]).not.toHaveProperty("pin");
+    expect(bodies[0].idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  test("over the naira cap: the button is off and says why", async ({
+    page,
+  }) => {
+    await openPay(page);
+    await tapKeys(page, "600");
+    await expect(
+      page.getByRole("button", { name: "Pay with naira" }),
+    ).toBeDisabled();
+    await expect(page.locator("#naira-note")).toHaveText(
+      "Naira is up to ₦500 in this demo. Pay from your wallet for more.",
+    );
+    await expect(
+      page.getByRole("button", { name: "Pay from my wallet" }),
+    ).toBeEnabled();
+  });
+
+  test("sent but not confirmed: Check again re-sends the same key, never a new payment", async ({
+    page,
+  }) => {
+    const bodies = await mockNaira(
+      page,
+      {
+        stream: [
+          NAIRA_STREAM[0],
+          NAIRA_STREAM[1],
+          {
+            type: "error",
+            code: "NOT_CONFIRMED",
+            error: "x",
+            paymentId: PAYMENT_ID,
+            hash: HASH,
+            explorer: EXPLORER,
+          },
+        ],
+      },
+      {
+        status: 200,
+        json: { paymentId: PAYMENT_ID, hash: HASH, explorer: EXPLORER },
+      },
+    );
+    await stubReceiptPage(page);
+    await openPay(page);
+    await tapKeys(page, "100");
+    await page.getByRole("button", { name: "Pay with naira" }).click();
+    await page.getByRole("button", { name: "I've paid (simulated)" }).click();
+
+    await expect(
+      page.getByRole("heading", { name: "Sent, not confirmed yet" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Check again" }).click();
+    await page.waitForURL(`**/r/${PAYMENT_ID}`);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1].idempotencyKey).toBe(bodies[0].idempotencyKey);
+  });
+
+  test("the naira route is out of test cNGN: says so, nothing sent", async ({
+    page,
+  }) => {
+    await mockNaira(page, {
+      status: 503,
+      json: { code: "NAIRA_ROUTE_EMPTY", error: "x" },
+    });
+    await openPay(page);
+    await tapKeys(page, "100");
+    await page.getByRole("button", { name: "Pay with naira" }).click();
+    await page.getByRole("button", { name: "I've paid (simulated)" }).click();
+    await expect(
+      page.getByRole("heading", {
+        name: "The naira route is out of test cNGN",
+      }),
+    ).toBeVisible();
+    await expect(page.getByText("Nothing was sent.")).toBeVisible();
+  });
+
+  test("busy: Try again starts a fresh payment", async ({ page }) => {
+    const bodies = await mockNaira(
+      page,
+      {
+        stream: [
+          NAIRA_STREAM[0],
+          { type: "error", code: "BUSY", error: "x", paymentId: PAYMENT_ID },
+        ],
+      },
+      { stream: NAIRA_STREAM },
+    );
+    await stubReceiptPage(page);
+    await openPay(page);
+    await tapKeys(page, "100");
+    await page.getByRole("button", { name: "Pay with naira" }).click();
+    await page.getByRole("button", { name: "I've paid (simulated)" }).click();
+    await expect(
+      page.getByRole("heading", { name: "The naira route is busy" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.getByRole("button", { name: "I've paid (simulated)" }).click();
+    await page.waitForURL(`**/r/${PAYMENT_ID}`);
+    expect(bodies[1].idempotencyKey).not.toBe(bodies[0].idempotencyKey);
   });
 });
 

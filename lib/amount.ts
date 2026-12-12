@@ -77,19 +77,13 @@ export const idempotencyKeySchema = z
     error: "idempotencyKey must be 8 to 200 letters, digits, - or _",
   });
 
-/** The demo PIN as typed: exactly four digits. Whether it's right is checked later. */
-export const pinSchema = z
-  .string({ error: "pin must be a string" })
-  .regex(/^\d{4}$/, { error: "pin must be four digits" });
-
 /**
- * Request body for `POST /api/pay`: `{ merchantId, amount, pin, idempotencyKey }`.
- * The cap is not part of it; see `isOverCap`.
+ * Request body for `POST /api/pay` (the naira route): `{ merchantId, amount,
+ * idempotencyKey }`. The cap is not part of it; see `isOverCap`.
  */
 export const payRequestSchema = z.object({
   merchantId: merchantIdSchema,
   amount: nairaSchema,
-  pin: pinSchema,
   idempotencyKey: idempotencyKeySchema,
 });
 export type PayRequest = z.infer<typeof payRequestSchema>;

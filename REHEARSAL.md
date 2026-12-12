@@ -1,6 +1,6 @@
 # xCEPT rehearsal scripts
 
-> **Status, 2026-12-12:** these scripts are for the wallet-to-wallet flow decided on 2026-12-12: the customer pays from their own wallet. The app still runs the older demo-PIN flow until the rewrite lands. Rehearse only once it has.
+> **Status, 2026-12-12:** these scripts are for the wallet-to-wallet flow decided on 2026-12-12: the customer pays from their own wallet. The rewrite has landed (wallet payments, WalletConnect and the naira route); the demo PIN is gone.
 
 Three ways to show xCEPT, each as a step-by-step script: a real merchant in person, a partner or regulator room, and a recorded video. Rehearse each one end to end at least once on the deployed site, with the devices you'll use on the day.
 

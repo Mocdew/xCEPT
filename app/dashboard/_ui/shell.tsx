@@ -40,7 +40,7 @@ export function PaymentsFrame({
           </section>
           {payments}
         </div>
-        <aside className="dash__side" aria-label="Your QR code and the demo wallet">
+        <aside className="dash__side" aria-label="Your QR code and the naira route">
           {qr}
           {budget}
         </aside>

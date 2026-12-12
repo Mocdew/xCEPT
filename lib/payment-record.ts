@@ -113,11 +113,31 @@ export async function markFailed(client: Client, paymentId: string): Promise<voi
 
 // ---------------------------------------------------------------------------
 // Payer lock: a single-row lease in Postgres (see the phase 5 migration).
+// Without that migration, a lease in this server's memory instead: enough for
+// one server (local and single-instance demos), not for several at once.
 // ---------------------------------------------------------------------------
 
 /** Longer than the route's maxDuration, so a live holder never loses it. */
 export const LOCK_TTL_SECONDS = 75;
 const LOCK_POLL_MS = 400;
+/** PostgREST: no such function (the phase 5 migration hasn't been run). */
+const NO_FUNCTION = "PGRST202";
+
+let memoryLock: { holder: string; until: number } | null = null;
+let useMemoryLock = false;
+
+function takeMemoryLock(holder: string): boolean {
+  const now = Date.now();
+  if (memoryLock && memoryLock.until > now && memoryLock.holder !== holder) return false;
+  memoryLock = { holder, until: now + LOCK_TTL_SECONDS * 1000 };
+  return true;
+}
+
+/** For tests: forget the in-memory lease and go back to trying the database first. */
+export function resetPayerLockForTests() {
+  memoryLock = null;
+  useMemoryLock = false;
+}
 
 /**
  * Wait up to `waitMs` for the Demo payer lock. True once `holder` has it.
@@ -131,18 +151,32 @@ export async function acquirePayerLock(
 ): Promise<boolean> {
   const deadline = Date.now() + waitMs;
   for (;;) {
-    const { data, error } = await client.rpc("acquire_payer_lock", {
-      holder,
-      ttl_seconds: LOCK_TTL_SECONDS,
-    });
-    if (error) throw new PaymentStoreError("acquire lock", error.code);
-    if (data === true) return true;
+    let got: boolean;
+    if (useMemoryLock) got = takeMemoryLock(holder);
+    else {
+      const { data, error } = await client.rpc("acquire_payer_lock", {
+        holder,
+        ttl_seconds: LOCK_TTL_SECONDS,
+      });
+      if (error?.code === NO_FUNCTION) {
+        console.warn("[payer lock] the database has no payer lock (run the phase 5 migration); using this server's memory");
+        useMemoryLock = true;
+        continue;
+      }
+      if (error) throw new PaymentStoreError("acquire lock", error.code);
+      got = data === true;
+    }
+    if (got) return true;
     if (Date.now() + LOCK_POLL_MS > deadline) return false;
     await sleep(LOCK_POLL_MS);
   }
 }
 
 export async function releasePayerLock(client: Client, holder: string): Promise<void> {
+  if (useMemoryLock) {
+    if (memoryLock?.holder === holder) memoryLock = null;
+    return;
+  }
   const { error } = await client.rpc("release_payer_lock", { holder });
   if (error) throw new PaymentStoreError("release lock", error.code);
 }

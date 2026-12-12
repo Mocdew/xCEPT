@@ -17,7 +17,7 @@ import { getBalance, readContract } from "wagmi/actions";
 
 import { erc20Abi } from "@/lib/chain-abi";
 import { formatInteger, formatNairaUnits, formatNairaWhole, shortHex } from "@/lib/format";
-import { isPayErrorCode, type PayErrorCode } from "@/lib/pay-errors";
+import { isPayErrorCode, NDJSON, type PayErrorCode, type PayEvent } from "@/lib/pay-errors";
 import { BSC_TESTNET_ID } from "@/lib/wallet";
 import { isUnknownChain, isUserRejection } from "@/lib/wallet-errors";
 import { findWallets, walletLabel } from "@/lib/wallet-list";
@@ -26,24 +26,29 @@ import { DeleteIcon, ExternalIcon, WalletIcon } from "../../ui/icons";
 import { CustomerBar, NoticeScreen } from "./frame";
 
 /**
- * The customer's flow on /pay/{merchantId}: amount → their own wallet pays →
- * the receipt at /r/{paymentId}.
+ * The customer's flow on /pay/{merchantId}: amount → pay → the receipt at
+ * /r/{paymentId}. Two ways to pay:
  *
- * The customer's wallet sends one test cNGN `transfer` straight to the shop's
- * wallet; xCEPT never holds the money or any key. Then the page reports the
- * transaction hash to POST /api/pay/wallet, which checks it on-chain and
- * records it, so it lands on the merchant's dashboard and gets a receipt.
+ * - From their own wallet: it sends one test cNGN `transfer` straight to the
+ *   shop's wallet; xCEPT never holds the money or any key. The page reports
+ *   the transaction hash to POST /api/pay/wallet, which checks it on-chain and
+ *   records it, so it lands on the merchant's dashboard and gets a receipt.
+ * - With naira (simulated): the customer "transfers" naira (nothing moves in
+ *   this demo), and POST /api/pay has the demo's own wallet, standing in for
+ *   an on-ramp partner, send the shop the test cNGN. Capped per payment.
  */
 
 export type PayMerchant = { id: string; name: string; area: string | null; walletAddress: Address };
 export type PayToken = { address: Address; decimals: number };
 
-type Screen = "pay" | "choose" | "nowallet" | "wallet" | "short" | "declined" | "fail" | "gone";
+type Screen = "pay" | "choose" | "nowallet" | "naira" | "wallet" | "short" | "declined" | "fail" | "gone";
+/** How this attempt pays: the customer's own wallet, or the naira route. */
+type Route = "wallet" | "naira";
 type StepStatus = "pending" | "active" | "done";
 type Steps = [StepStatus, StepStatus, StepStatus];
 /** Why a payment stopped, as the fail screen tells it. */
 type FailKind = PayErrorCode | "NETWORK" | "WALLET_ERROR" | "UNKNOWN_CHAIN";
-type Fail = { kind: FailKind; hash?: string; explorer?: string };
+type Fail = { kind: FailKind; route?: Route; hash?: string; explorer?: string };
 /** What the customer's wallet is short of: test cNGN to pay with, or tBNB for the network fee. */
 type Short = { kind: "cngn"; have: string } | { kind: "gas" };
 type WalletChoice = { uid: string; name: string; icon?: string };
@@ -51,6 +56,7 @@ type WalletChoice = { uid: string; name: string; icon?: string };
 /** A fixed state for the dev preview; no wallet or request is ever touched in preview mode. */
 export type PayPreview = {
   screen: Screen;
+  route?: Route;
   amount?: string;
   steps?: Steps;
   proof?: string;
@@ -60,6 +66,9 @@ export type PayPreview = {
   wallets?: string[];
   gone?: "UNKNOWN_MERCHANT" | "NO_WALLET";
 };
+
+/** The naira route, when this server has it: the most one naira payment can be, in whole naira. */
+export type PayNaira = { cap: string };
 
 const MAX_DIGITS = 5;
 const CHIPS = ["100", "200", "500"];
@@ -74,10 +83,12 @@ const ngn = (whole: string) =>
 export function PayFlow({
   merchant,
   token,
+  naira = null,
   preview,
 }: {
   merchant: PayMerchant;
   token: PayToken;
+  naira?: PayNaira | null;
   preview?: PayPreview;
 }) {
   const router = useRouter();
@@ -101,6 +112,11 @@ export function PayFlow({
   const [announcement, setAnnouncement] = useState("");
   const [pressed, setPressed] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [route, setRoute] = useState<Route>(preview?.route ?? (preview?.fail?.route ?? "wallet"));
+  const [sendingNaira, setSendingNaira] = useState(false);
+  /** The naira payment's key: the same on "Check again", so it can never be paid twice. */
+  const nairaKey = useRef<string | null>(null);
+  const [reference, setReference] = useState(preview ? "XCP-4F2A9C" : "");
 
   /** The wallet chosen for this attempt, for "Try again". */
   const chosen = useRef<Connector | null>(null);
@@ -139,6 +155,8 @@ export function PayFlow({
 
   const value = Number(amount || 0);
   const canPay = value > 0;
+  const nairaCap = naira ? Number(naira.cap) : 0;
+  const canPayNaira = !!naira && canPay && value <= nairaCap;
 
   // ---------- Amount ----------
   function pressAmount(k: string) {
@@ -153,13 +171,16 @@ export function PayFlow({
     timers.current.forEach(clearTimeout);
     timers.current = [];
     sent.current = null;
+    nairaKey.current = null;
     setChecking(false);
+    setSendingNaira(false);
     setScreen("pay");
   }
 
   /** "Pay from my wallet": straight in with one wallet, a choice with several, help with none. */
   function payFromWallet() {
     if (!canPay || preview) return;
+    setRoute("wallet");
     sent.current = null;
     if (connection.status === "connected" && connection.connector) return void start(connection.connector);
     const list = wallets ?? [];
@@ -277,6 +298,107 @@ export function PayFlow({
     stop(isPayErrorCode(json?.code) ? json.code : "NETWORK", json ?? { hash: tx.hash });
   }
 
+  // ---------- The naira route ----------
+  /** "Pay with naira": the simulated bank transfer, under a fresh payment key. */
+  function payWithNaira() {
+    if (!canPayNaira || preview) return;
+    setRoute("naira");
+    nairaKey.current = crypto.randomUUID();
+    setReference(`XCP-${nairaKey.current.replace(/-/g, "").slice(0, 6).toUpperCase()}`);
+    setSendingNaira(false);
+    setScreen("naira");
+  }
+
+  /**
+   * "I've paid": POST /api/pay, then follow its progress stream (accepted, sent,
+   * then confirmed or error). Repeating it with the same key only ever finds or
+   * finishes this payment.
+   */
+  async function sendNaira() {
+    const key = nairaKey.current;
+    if (!key || preview) return;
+    setSendingNaira(true);
+    setChecking(true);
+    let res: Response;
+    try {
+      res = await fetch("/api/pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: NDJSON },
+        body: JSON.stringify({ merchantId: merchant.id, amount, idempotencyKey: key }),
+        cache: "no-store",
+      });
+    } catch {
+      return nairaStop("NETWORK");
+    }
+
+    if (!(res.headers.get("content-type") ?? "").includes(NDJSON)) {
+      // A plain answer: an early refusal, or a repeat of a payment it already knows.
+      const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      if (res.ok && typeof json?.paymentId === "string") {
+        setChecking(false);
+        return land(json.paymentId);
+      }
+      return nairaStop(isPayErrorCode(json?.code) ? json.code : "NETWORK", json);
+    }
+
+    let finished = false;
+    try {
+      const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "";
+      for (;;) {
+        const { value: chunk, done } = await reader.read();
+        if (done) break;
+        buffer += chunk;
+        let nl: number;
+        while ((nl = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, nl).trim();
+          buffer = buffer.slice(nl + 1);
+          if (!line) continue;
+          const event = JSON.parse(line) as PayEvent;
+          if (event.type === "accepted") {
+            setSteps(["done", "active", "pending"]);
+            setProof("");
+            setScreen("wallet");
+          } else if (event.type === "sent") {
+            setSteps(["done", "done", "active"]);
+            setProof(shortHex(event.hash));
+          } else if (event.type === "confirmed") {
+            finished = true;
+            setChecking(false);
+            setSteps(["done", "done", "done"]);
+            const block = event.blockNumber ? ` · block ${formatInteger(BigInt(event.blockNumber))}` : "";
+            setProof(`${shortHex(event.hash)}${block}${event.confirmedIn ? ` · ${event.confirmedIn}` : ""}`);
+            setAnnouncement("Confirmed on BNB Smart Chain Testnet.");
+            const paymentId = event.paymentId;
+            later(() => land(paymentId), RECEIPT_DELAY_MS);
+          } else if (event.type === "error") {
+            finished = true;
+            nairaStop(event.code, event);
+          }
+        }
+      }
+    } catch {
+      // The stream broke: fall through.
+    }
+    if (!finished) nairaStop("NETWORK");
+  }
+
+  function land(paymentId: string) {
+    nairaKey.current = null;
+    router.push(`/r/${paymentId}`);
+  }
+
+  function nairaStop(code: FailKind, detail?: Record<string, unknown> | null) {
+    setChecking(false);
+    setSendingNaira(false);
+    if (code === "OVER_CAP") {
+      nairaKey.current = null;
+      setScreen("pay");
+      return;
+    }
+    stop(code, detail);
+  }
+
   function decline(stage: "connect" | "approve") {
     setDeclined(stage);
     setScreen("declined");
@@ -290,13 +412,20 @@ export function PayFlow({
       setScreen("gone");
       return;
     }
-    setFail({ kind: code, hash, explorer });
+    setFail({ kind: code, route, hash, explorer });
     setScreen("fail");
   }
 
   function tryAgain() {
+    if (route === "naira") return payWithNaira();
     if (chosen.current) void start(chosen.current);
     else payFromWallet();
+  }
+
+  /** "Check again": the wallet route re-checks its transaction; the naira route re-sends the same key. */
+  function checkAgain() {
+    if (route === "naira") void sendNaira();
+    else void report();
   }
 
   function addToken() {
@@ -341,11 +470,14 @@ export function PayFlow({
     ? preview.wallets.map((name, i) => ({ uid: String(i), name }))
     : (wallets ?? []).map((c) => ({ uid: c.uid, name: walletLabel(c), icon: c.icon }));
 
-  const stepLabels = [
-    "Connect your wallet",
-    `Approve ${ngn(amount)} in your wallet`,
-    "Confirmed on BNB Smart Chain Testnet",
-  ];
+  const stepLabels =
+    route === "naira"
+      ? [
+          "Naira received (simulated)",
+          `Sending ${ngn(amount)} in test cNGN to ${merchant.name}`,
+          "Confirmed on BNB Smart Chain Testnet",
+        ]
+      : ["Connect your wallet", `Approve ${ngn(amount)} in your wallet`, "Confirmed on BNB Smart Chain Testnet"];
 
   return (
     <div className="cflow" ref={root}>
@@ -381,7 +513,9 @@ export function PayFlow({
           </div>
           <Keypad label="Amount keypad" onPress={pressAmount} pressed={pressed} />
           <div className="cfoot">
-            <p className="cfoot__note">Paid in test cNGN on BNB Smart Chain Testnet · a tiny tBNB network fee</p>
+            {naira ? null : (
+              <p className="cfoot__note">Paid in test cNGN on BNB Smart Chain Testnet · a tiny tBNB network fee</p>
+            )}
             <button
               className="btn btn--primary btn--block btn--lg"
               type="button"
@@ -391,6 +525,69 @@ export function PayFlow({
             >
               <WalletIcon />
               Pay from my wallet
+            </button>
+            {naira ? (
+              <>
+                <button
+                  className="btn btn--ghost btn--block btn--lg"
+                  type="button"
+                  disabled={!canPayNaira}
+                  onClick={payWithNaira}
+                  aria-describedby="naira-note"
+                >
+                  Pay with naira
+                </button>
+                <p className="cfoot__note" id="naira-note" data-error={canPay && !canPayNaira ? "true" : undefined}>
+                  {canPay && !canPayNaira
+                    ? `Naira is up to ${formatNairaWhole(nairaCap)} in this demo. Pay from your wallet for more.`
+                    : `Test cNGN on BNB Smart Chain Testnet · naira is simulated, up to ${formatNairaWhole(nairaCap)}`}
+                </p>
+              </>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {screen === "naira" && (
+        <div className="cscreen naira">
+          <CustomerBar onBack={backToAmount} backLabel="Back to the amount" />
+          <div className="sending__head">
+            <h1 className="cscreen__title" tabIndex={-1}>
+              Pay {ngn(amount)} with naira
+            </h1>
+            <p className="sending__to">to {merchant.name}</p>
+          </div>
+          <div className="naira__card">
+            <p className="naira__badge">Simulated bank transfer · no real money moves</p>
+            <dl className="naira__rows">
+              <div>
+                <dt>Amount</dt>
+                <dd>{ngn(amount)}</dd>
+              </div>
+              <div>
+                <dt>To</dt>
+                <dd>xCEPT naira route (demo)</dd>
+              </div>
+              <div>
+                <dt>Reference</dt>
+                <dd className="mono">{reference}</dd>
+              </div>
+            </dl>
+            <p className="naira__text">
+              In a live version you&apos;d send naira by bank transfer, and a partner would turn it into cNGN for{" "}
+              {merchant.name}. Here nothing is transferred: tap below, and the demo sends the shop test cNGN for you.
+            </p>
+          </div>
+          <div className="cfoot">
+            <button
+              className="btn btn--primary btn--block btn--lg"
+              type="button"
+              onClick={() => void sendNaira()}
+              disabled={sendingNaira}
+              aria-busy={sendingNaira}
+            >
+              I&apos;ve paid (simulated)
+              <span className="btn__spinner" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -451,7 +648,7 @@ export function PayFlow({
                 </span>
                 <span>
                   {label}
-                  {i === 1 && steps[1] === "active" ? (
+                  {i === 1 && steps[1] === "active" && route === "wallet" ? (
                     <span className="steps__hint">Check the amount and the shop, then approve.</span>
                   ) : null}
                   {i === 2 && proof ? (
@@ -496,7 +693,7 @@ export function PayFlow({
       )}
 
       {screen === "fail" && (
-        <FailScreen fail={fail} checking={checking} onAmount={backToAmount} onRetry={tryAgain} onCheck={() => void report()} />
+        <FailScreen fail={fail} checking={checking} onAmount={backToAmount} onRetry={tryAgain} onCheck={checkAgain} />
       )}
 
       {screen === "gone" && <GoneScreen kind={gone} name={merchant.name} />}
@@ -689,6 +886,69 @@ function FailScreen({
       <span className="sr-only"> (opens in a new tab)</span>
     </a>
   ) : null;
+
+  if (fail.route === "naira") {
+    const retry = (
+      <button className="btn btn--primary btn--md" type="button" onClick={onRetry}>
+        Try again
+      </button>
+    );
+    if (fail.hash && fail.kind !== "TX_FAILED") {
+      return (
+        <NoticeScreen icon="alert" title="Sent, not confirmed yet" actions={<>{check}{scan}</>}>
+          <p>
+            The naira route sent the test cNGN, but BNB Smart Chain Testnet hasn&apos;t confirmed it yet. Check again in
+            a moment; it won&apos;t be paid twice.
+          </p>
+          <p className="proof">{shortHex(fail.hash)}</p>
+        </NoticeScreen>
+      );
+    }
+    if (fail.kind === "NETWORK" || fail.kind === "IN_PROGRESS" || fail.kind === "DB_UNAVAILABLE") {
+      return (
+        <NoticeScreen
+          icon="alert"
+          title={fail.kind === "IN_PROGRESS" ? "Still going through" : "Lost the connection"}
+          actions={<>{check}{back}</>}
+        >
+          <p>We didn&apos;t hear how this payment ended. Check again to find out; it won&apos;t be paid twice.</p>
+        </NoticeScreen>
+      );
+    }
+    if (fail.kind === "NAIRA_ROUTE_EMPTY") {
+      return (
+        <NoticeScreen icon="wallet" title="The naira route is out of test cNGN" actions={back}>
+          <p>Nothing was sent. Pay from your wallet instead, or try naira again later.</p>
+        </NoticeScreen>
+      );
+    }
+    if (fail.kind === "BUSY") {
+      return (
+        <NoticeScreen icon="alert" title="The naira route is busy" actions={<>{retry}{back}</>}>
+          <p>Another naira payment was going through. Nothing was sent. Try again in a moment.</p>
+        </NoticeScreen>
+      );
+    }
+    if (fail.kind === "RATE_LIMITED") {
+      return (
+        <NoticeScreen icon="alert" title="Too many payments from here" actions={back}>
+          <p>Nothing was sent. Wait a minute, then try again, or pay from your wallet.</p>
+        </NoticeScreen>
+      );
+    }
+    if (fail.kind === "CHAIN_UNAVAILABLE") {
+      return (
+        <NoticeScreen icon="alert" title="BNB Smart Chain Testnet isn't answering" actions={<>{retry}{back}</>}>
+          <p>Nothing was sent. The test network is slow right now; try again in a moment.</p>
+        </NoticeScreen>
+      );
+    }
+    return (
+      <NoticeScreen icon="alert" title="Payment not sent" actions={<>{retry}{back}{scan}</>}>
+        <p>Nothing was sent. Try again in a moment.</p>
+      </NoticeScreen>
+    );
+  }
 
   if (fail.kind === "TX_FAILED") {
     return (

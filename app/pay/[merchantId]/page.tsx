@@ -14,15 +14,16 @@ import { PayWalletProviders } from "../_ui/wallet-providers";
 export const metadata: Metadata = {
   title: "Pay · xCEPT",
   description:
-    "Pay this shop from your own wallet in test cNGN on BNB Smart Chain Testnet. Demo only: test tokens, no real money.",
+    "Pay this shop from your own wallet, or with naira (simulated), in test cNGN on BNB Smart Chain Testnet. Demo only: test tokens, no real money.",
   robots: { index: false },
 };
 
 /**
  * The page a merchant's QR code opens. Public. The shop and the wallet it
  * takes payments in are read on the server; the customer's own wallet then
- * sends test cNGN straight to that wallet. The wallet address isn't a secret:
- * it's on every payment on the chain.
+ * sends test cNGN straight to that wallet, or the customer takes the naira
+ * route (simulated) and the demo's own wallet sends it. The wallet address
+ * isn't a secret: it's on every payment on the chain.
  */
 export default function PayPage({ params }: PageProps<"/pay/[merchantId]">) {
   return (
@@ -56,6 +57,11 @@ async function Pay({ merchantId }: { merchantId: string }) {
   } catch (err) {
     console.error(`[pay] ${err instanceof ConfigError ? err.message : "token config unreadable"}`);
   }
+
+  // The naira route needs the demo's own wallet (PAYER_PRIVATE_KEY) to send from.
+  const naira = process.env.PAYER_PRIVATE_KEY?.trim()
+    ? { cap: process.env.MAX_AMOUNT_NAIRA?.trim() || "500" }
+    : null;
 
   if (lookup.kind === "not_found") {
     return (
@@ -95,6 +101,7 @@ async function Pay({ merchantId }: { merchantId: string }) {
         <PayFlow
           merchant={{ id: lookup.merchantId, name: lookup.name, area: lookup.area, walletAddress: lookup.walletAddress }}
           token={token}
+          naira={naira}
         />
       </PayWalletProviders>
     </CustomerFrame>

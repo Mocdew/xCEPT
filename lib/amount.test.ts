@@ -55,10 +55,14 @@ describe("amountSchema", () => {
 describe("payRequestSchema", () => {
   const merchantId = "1279a95a-e79b-4737-adc0-fa3828ce0b13";
   const idempotencyKey = "6f1c2a9e-1b2c-4d5e-8f90-123456789abc";
-  const ok = { merchantId, amount: "100", pin: "1234", idempotencyKey };
+  const ok = { merchantId, amount: "100", idempotencyKey };
 
-  it("parses { merchantId, amount, pin, idempotencyKey }", () => {
+  it("parses { merchantId, amount, idempotencyKey }", () => {
     expect(payRequestSchema.parse(ok)).toEqual(ok);
+  });
+
+  it("drops a leftover pin field: the naira route has no PIN", () => {
+    expect(payRequestSchema.parse({ ...ok, pin: "1234" })).toEqual(ok);
   });
 
   it("normalises the merchant id to lower case", () => {
@@ -79,11 +83,6 @@ describe("payRequestSchema", () => {
     ["amount", 100],
     ["amount", "0"],
     ["amount", "1e3"],
-    ["pin", undefined],
-    ["pin", 1234],
-    ["pin", "123"],
-    ["pin", "12345"],
-    ["pin", "12a4"],
     ["idempotencyKey", undefined],
     ["idempotencyKey", "short"],
     ["idempotencyKey", "has spaces in it"],

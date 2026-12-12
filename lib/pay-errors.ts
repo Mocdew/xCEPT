@@ -1,5 +1,6 @@
 /**
- * Every way `POST /api/pay` can stop, with its HTTP status and a plain message.
+ * Every way the pay routes (`POST /api/pay`, the naira route, and
+ * `POST /api/pay/wallet`) can stop, with its HTTP status and a plain message.
  * Shared by the route (which sends `{ code, error }`) and the pay screen (which
  * picks a state from `code`). No secrets or request data ever go in here.
  */
@@ -7,14 +8,13 @@ export const PAY_ERRORS = {
   INVALID_REQUEST: { status: 400, message: "That request isn't a payment we can read" },
   RATE_LIMITED: { status: 429, message: "Too many payments from here, wait a minute" },
   RATE_LIMIT_UNAVAILABLE: { status: 503, message: "Payments are paused for a moment, try again" },
-  WRONG_PIN: { status: 403, message: "That's not the demo PIN" },
   OVER_CAP: { status: 422, message: "Over the cap for one payment" },
   UNKNOWN_MERCHANT: { status: 404, message: "Unknown merchant" },
   NO_WALLET: { status: 409, message: "This merchant hasn't connected a wallet yet" },
-  DEMO_WALLET_EMPTY: { status: 503, message: "Demo wallet empty" },
+  NAIRA_ROUTE_EMPTY: { status: 503, message: "The naira route is out of test cNGN" },
   KEY_REUSED: { status: 422, message: "That payment key was used for a different payment" },
   IN_PROGRESS: { status: 409, message: "This payment is already going through" },
-  BUSY: { status: 503, message: "Another payment is sending, try again in a moment" },
+  BUSY: { status: 503, message: "Another naira payment is going through, try again in a moment" },
   TX_FAILED: { status: 502, message: "Transfer not sent" },
   NOT_CONFIRMED: { status: 504, message: "Transfer not confirmed yet" },
   NOT_A_PAYMENT: { status: 422, message: "That transaction didn't send test cNGN to this shop" },
@@ -43,8 +43,8 @@ export type PaySuccessBody = { paymentId: string; hash: string; explorer: string
 
 /**
  * One line of the progress stream (`Accept: application/x-ndjson`).
- * `accepted` means the PIN, cap, merchant and demo wallet all checked out and
- * the payment is recorded; `sent` that the transfer is broadcast; the stream
+ * `accepted` means the cap, merchant and the naira route's wallet all checked
+ * out and the payment is recorded (the customer's naira counts as received); `sent` that the transfer is broadcast; the stream
  * ends with exactly one `confirmed` or `error`. Success is only ever `confirmed`.
  */
 export type PayEvent =

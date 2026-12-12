@@ -4,7 +4,7 @@ These are the steps only you can do: they need your accounts, your wallet or you
 
 **Phase 1 is done when** the empty app is live on Vercel (you see the "Demo · Test tokens, no real money · BNB Smart Chain Testnet" strip and the xCEPT mark) **and** the Demo payer wallet holds test cNGN and tBNB.
 
-> **Since 2026-12-12 (wallet to wallet):** customers pay from their own wallets. The **Demo payer** below is still needed, but only as the **demo on-ramp wallet** for the simulated naira route. Phase 8 adds two things you'll need: a **customer test wallet** on your phone (step 11) and a **WalletConnect project ID** (step 12). `DEMO_PIN` goes away in phase 8.
+> **Since 2026-12-12 (wallet to wallet):** customers pay from their own wallets. The **Demo payer** below is still needed, but only as the **demo on-ramp wallet** for the simulated naira route. Phase 8 adds two things you'll need: a **customer test wallet** on your phone (step 11) and a **WalletConnect project ID** (step 12). `DEMO_PIN` is gone; delete it from `.env.local` and Vercel if you set it.
 
 Keep one rule throughout: **the Demo payer private key goes into Vercel's environment variables, and nowhere else.** Not into code, not into a commit, not into a chat, not into a screenshot.
 
@@ -93,7 +93,6 @@ Never paste the key into code, a commit, an issue, a chat (including with Claude
 | `CNGN_TOKEN_ADDRESS` | `0x9538F41EE9f9d5B5A9f3154f355B88f4B1372E89` |
 | `CNGN_DECIMALS` | `6` |
 | `RPC_URL` | `https://data-seed-prebsc-1-s1.bnbchain.org:8545` |
-| `DEMO_PIN` | a short PIN you choose, e.g. 4 digits (removed in phase 8) |
 | `MAX_AMOUNT_NAIRA` | `500` (the naira route's cap from phase 8) |
 | `NEXT_PUBLIC_SITE_URL` | the deployed URL, e.g. `https://pay.example.ng` (see below) |
 | `NEXT_PUBLIC_SUPABASE_URL` | from step 3 |
