@@ -67,7 +67,7 @@ export function WalletChip({
     <p className="wallet-chip" data-state={state}>
       <span className="wallet-chip__dot" aria-hidden="true" />
       <span>
-        <span className="sr-only">{state === "ready" ? "Wallet: " : "MetaMask is on another network: "}</span>
+        <span className="sr-only">{state === "ready" ? "Wallet: " : "Your wallet is on another network: "}</span>
         {shortHex(address)} · {network}
       </span>
     </p>

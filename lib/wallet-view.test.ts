@@ -24,7 +24,7 @@ describe("deriveWalletView", () => {
     expect(v.wrongNetwork).toBe("Ethereum Mainnet");
     expect(v.chip).toEqual({ state: "wrongnet", address: OTHER, network: "Ethereum Mainnet" });
     expect(v.qrLocked).toBe(true);
-    expect(v.qrHint).toMatch(/^Switch MetaMask to BSC Testnet first/);
+    expect(v.qrHint).toMatch(/^Switch your wallet to BSC Testnet first/);
   });
 
   it("still asks to connect when MetaMask is on BSC Testnet but nothing is saved", () => {

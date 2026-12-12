@@ -8,7 +8,7 @@ export type FlowMessage = { tone: "calm" | "error"; text: string; installLink?: 
 
 type ErrorLike = { name?: unknown; code?: unknown; cause?: unknown; message?: unknown };
 
-/** Walk an error and its causes (viem and wagmi wrap MetaMask's error). */
+/** Walk an error and its causes (viem and wagmi wrap the wallet's error). */
 function chain(err: unknown): ErrorLike[] {
   const out: ErrorLike[] = [];
   let cur: unknown = err;
@@ -29,9 +29,9 @@ export function isUnknownChain(err: unknown): boolean {
   return chain(err).some((e) => e.code === 4902 || e.name === "SwitchChainNotSupportedError" || e.name === "ChainNotConfiguredError");
 }
 
-export const NO_METAMASK: FlowMessage = {
+export const NO_WALLET: FlowMessage = {
   tone: "error",
-  text: "MetaMask isn't in this browser. Install it, then reload this page.",
+  text: "There's no wallet in this browser. Install Rabby or MetaMask, then reload this page.",
   installLink: true,
 };
 
@@ -40,15 +40,15 @@ export function connectErrorMessage(err: unknown): FlowMessage {
   const has = (test: (e: ErrorLike) => boolean) => links.some(test);
 
   if (has((e) => e.code === 4001 || e.name === "UserRejectedRequestError")) {
-    return { tone: "calm", text: "You closed the MetaMask pop-up, so nothing changed. Try again when you're ready." };
+    return { tone: "calm", text: "You closed the wallet pop-up, so nothing changed. Try again when you're ready." };
   }
   if (has((e) => e.code === -32002 || e.name === "ResourceUnavailableRpcError")) {
-    return { tone: "error", text: "MetaMask is already showing a request. Open MetaMask to finish it, then try again." };
+    return { tone: "error", text: "Your wallet is already showing a request. Open your wallet to finish it, then try again." };
   }
   if (has((e) => e.name === "ProviderNotFoundError" || e.name === "ConnectorNotFoundError")) {
-    return NO_METAMASK;
+    return NO_WALLET;
   }
-  return { tone: "error", text: "MetaMask didn't finish connecting. Try again." };
+  return { tone: "error", text: "Your wallet didn't finish connecting. Try again." };
 }
 
 export type OpenShopError = "invalid" | "expired" | "signature" | "failed";
@@ -60,7 +60,7 @@ export function openShopErrorMessage(error: OpenShopError): FlowMessage {
     case "expired":
       return { tone: "error", text: "That sign-in took too long, or your computer's clock is off. Try again." };
     case "signature":
-      return { tone: "error", text: "MetaMask signed with a different account. Pick the account you connected and try again." };
+      return { tone: "error", text: "Your wallet signed with a different account. Pick the account you connected and try again." };
     default:
       return { tone: "error", text: "Couldn't open your shop. Check your connection and try again." };
   }

@@ -10,7 +10,7 @@ import { shopFieldsSchema, signInMessage } from "@/lib/wallet-login";
 
 import { WalletIcon } from "../../ui/icons";
 import { openShop } from "../actions";
-import { FlowNote } from "../_ui/balance";
+import { FlowNote, WalletChoices } from "../_ui/balance";
 import { Topbar, type Tab } from "../_ui/topbar";
 import { useMerchantWallet } from "./connect-flow";
 import { useShopSession } from "./session";
@@ -18,13 +18,16 @@ import { useShopSession } from "./session";
 type Stage = "checking" | "connect" | "connecting" | "wrongnet" | "setup";
 
 /**
- * The merchant's way in. The wallet is the login: connect MetaMask, name the
+ * The merchant's way in. The wallet is the login: connect any browser wallet
+ * (Rabby first when there are several), name the
  * shop, sign one free message, and the dashboard opens. Nothing is kept in the
  * browser, so every visit starts here.
  */
 export function SignInScreen({ tab }: { tab: Tab }) {
   const connection = useConnection();
   const wallet = useMerchantWallet(null);
+  /** "Rabby Wallet", "MetaMask"… once connected or connecting; "your wallet" before. */
+  const walletName = connection.connector?.name && connection.connector.id !== "injected" ? connection.connector.name : "your wallet";
 
   let stage: Stage;
   if (wallet.view.balance === "connecting") stage = "connecting";
@@ -55,40 +58,52 @@ export function SignInScreen({ tab }: { tab: Tab }) {
                 Your wallet is your login
               </h1>
               <p className="signin__text">
-                Connect MetaMask, name your shop, and start taking payments. No email, no password.
+                Connect Rabby, MetaMask or any browser wallet, name your shop, and start taking payments. No
+                email, no password.
               </p>
 
               {stage === "wrongnet" ? (
                 <>
                   <p className="signin__text">
-                    <strong>MetaMask is on {networkName(connection.chainId)}.</strong> xCEPT runs on BNB Smart
+                    <strong>
+                      {walletName === "your wallet" ? "Your wallet" : walletName} is on {networkName(connection.chainId)}.
+                    </strong> xCEPT runs on BNB Smart
                     Chain Testnet.
                   </p>
                   <button className="btn btn--primary btn--md btn--block" type="button" onClick={wallet.switchNetwork}>
                     Switch to BSC Testnet
                   </button>
-                  <FlowNote message={wallet.message} fallback="Approve the switch in the MetaMask pop-up." />
+                  <FlowNote message={wallet.message} fallback={`Approve the switch in ${walletName}.`} />
                 </>
+              ) : wallet.choices && wallet.choices.length > 0 ? (
+                <WalletChoices
+                  choices={wallet.choices}
+                  onChoose={(uid) => {
+                    const picked = wallet.choices?.find((c) => c.uid === uid);
+                    if (picked) wallet.connect(picked);
+                  }}
+                  onCancel={wallet.cancelChoice}
+                />
               ) : (
                 <>
                   <button
                     className="btn btn--primary btn--md btn--block"
                     type="button"
-                    onClick={wallet.connect}
+                    onClick={() => wallet.connect()}
                     disabled={stage === "checking"}
                     aria-busy={stage === "connecting"}
                   >
                     <WalletIcon />
-                    Connect MetaMask
+                    Connect wallet
                     <span className="btn__spinner" aria-hidden="true" />
                   </button>
                   <FlowNote
                     message={wallet.message}
                     fallback={
                       stage === "connecting"
-                        ? "Approve the pop-ups in MetaMask."
+                        ? `Approve the pop-ups in ${walletName}.`
                         : stage === "checking"
-                          ? "Checking MetaMask…"
+                          ? "Checking your wallet…"
                           : "Connecting costs nothing. xCEPT only reads your balance."
                     }
                   />
@@ -107,6 +122,9 @@ export function SignInScreen({ tab }: { tab: Tab }) {
 
 function SetupForm({ address }: { address: `0x${string}` }) {
   const { signIn } = useShopSession();
+  const { connector } = useConnection();
+  const walletName = connector?.name && connector.id !== "injected" ? connector.name : "your wallet";
+  const WalletName = walletName === "your wallet" ? "Your wallet" : walletName;
   const { mutate: disconnect } = useDisconnect();
   const { mutateAsync: signMessageAsync } = useSignMessage();
   const [name, setName] = useState("");
@@ -219,7 +237,11 @@ function SetupForm({ address }: { address: `0x${string}` }) {
       </button>
       <FlowNote
         message={message}
-        fallback={busy ? "Sign the message in MetaMask." : "MetaMask asks you to sign a message. It's free and sends nothing."}
+        fallback={
+          busy
+            ? `Sign the message in ${walletName}.`
+            : `${WalletName} asks you to sign a message. It's free and sends nothing.`
+        }
       />
     </form>
   );

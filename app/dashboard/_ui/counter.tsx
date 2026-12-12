@@ -37,7 +37,7 @@ export function CounterView({
           <WalletIcon className="ic empty__icon" />
           <h1 className="counter__locktitle">No wallet connected yet</h1>
           <p>
-            Connect MetaMask on the Payments tab, and your QR code shows up here, large enough to scan
+            Connect your wallet on the Payments tab, and your QR code shows up here, large enough to scan
             across the counter.
           </p>
           <Link className="btn btn--ghost btn--sm" href={paymentsHref}>

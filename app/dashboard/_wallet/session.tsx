@@ -10,7 +10,7 @@ type Session = {
   /** The shop signed in on this page, or null. Held in memory only. */
   shop: Shop | null;
   signIn: (shop: Shop) => void;
-  /** Forget the shop and disconnect MetaMask from xCEPT. */
+  /** Forget the shop and disconnect the wallet from xCEPT. */
   signOut: () => void;
 };
 

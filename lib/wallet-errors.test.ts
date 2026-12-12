@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { NO_METAMASK, connectErrorMessage, openShopErrorMessage } from "./wallet-errors";
+import { NO_WALLET, connectErrorMessage, openShopErrorMessage } from "./wallet-errors";
 
 describe("connectErrorMessage", () => {
   it("is calm when the merchant closes the pop-up", () => {
@@ -18,14 +18,14 @@ describe("connectErrorMessage", () => {
   });
 
   it("points to the install page when there's no MetaMask", () => {
-    expect(connectErrorMessage({ name: "ProviderNotFoundError" })).toBe(NO_METAMASK);
-    expect(NO_METAMASK.installLink).toBe(true);
+    expect(connectErrorMessage({ name: "ProviderNotFoundError" })).toBe(NO_WALLET);
+    expect(NO_WALLET.installLink).toBe(true);
   });
 
   it("falls back to a plain retry message", () => {
     expect(connectErrorMessage(new Error("boom"))).toEqual({
       tone: "error",
-      text: "MetaMask didn't finish connecting. Try again.",
+      text: "Your wallet didn't finish connecting. Try again.",
     });
     expect(connectErrorMessage(undefined).tone).toBe("error");
   });

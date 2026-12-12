@@ -6,7 +6,7 @@ import {
 } from "./helpers";
 
 // The dashboard's preview runs the real Realtime feed, landing queue and
-// components with no Supabase and no MetaMask; payments are injected.
+// components with no Supabase and no wallet; payments are injected.
 
 const LANDING = "/dev/dashboard-preview?state=landing";
 // The proof's first beat stretched from 600ms to 2.5s, so a loaded test machine
@@ -88,7 +88,7 @@ test("the counter display shows the payment over the QR code, then goes back", a
 test("dashboard states render with the demo strip", async ({ page }) => {
   const states: [string, string | RegExp][] = [
     ["dashboard", "Today's payments"],
-    ["connect", "Connect MetaMask to see your balance and start taking payments."],
+    ["connect", "Connect your wallet to see your balance and start taking payments."],
     ["wrong-network", "Your test cNGN lives on BNB Smart Chain Testnet"],
     ["empty", "No payments yet"],
     ["low", "Running low: enough for one more ₦500 payment."],

@@ -37,7 +37,7 @@ export const QR_HINT = "Your phone camera is all you need.";
 
 const LOCK_HINT: Record<Exclude<BalanceState, "ready">, string> = {
   disconnected: "Connect a wallet first, so payments have somewhere to land.",
-  wrongnet: "Switch MetaMask to BSC Testnet first, so you can watch payments land.",
+  wrongnet: "Switch your wallet to BSC Testnet first, so you can watch payments land.",
   connecting: "Connecting your wallet…",
 };
 

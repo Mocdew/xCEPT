@@ -118,7 +118,7 @@ export function LedgerView({
           <p className="empty__text">
             {walletSaved
               ? "Turn your screen toward the customer, or open the counter display. When they scan and pay, the payment appears here with its BscScan link."
-              : "Connect MetaMask above, then show customers your QR code. Each payment appears here with its BscScan link."}
+              : "Connect your wallet above, then show customers your QR code. Each payment appears here with its BscScan link."}
           </p>
           {walletSaved && (
             <Link className="btn btn--ghost btn--sm" href={counterHref}>

@@ -2240,3 +2240,19 @@ strong {
   font-weight: 400;
   color: var(--mute);
 }
+
+/* Wallet chooser on the sign-in screen and the balance block. */
+.wallet-choices {
+  display: grid;
+  gap: 10px;
+}
+.wallet-choices__title {
+  margin: 0;
+  font-weight: 600;
+}
+.wallet-choices .wallet-list {
+  padding: 0;
+}
+.wallet-choices .linkbtn {
+  justify-self: start;
+}

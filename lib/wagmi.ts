@@ -2,15 +2,18 @@ import { bscTestnet } from "viem/chains";
 import { createConfig, fallback, http, injected } from "wagmi";
 
 /**
- * Browser-side wallet config: BNB Smart Chain Testnet only, MetaMask only.
- * The dashboard uses it to connect MetaMask, add and switch to chain 97, and
- * read which account is active. Balances are read on the server.
+ * Browser-side wallet config for the dashboard: BNB Smart Chain Testnet only,
+ * any browser wallet. The shop signs in with it (connect, add and switch to
+ * chain 97, sign one message) and it says which account is active. Balances
+ * are read on the server.
  */
 export const wagmiConfig = createConfig({
   chains: [bscTestnet],
-  connectors: [injected({ target: "metaMask" })],
-  // MetaMask also announces itself through EIP-6963 (id "io.metamask"), which
-  // finds it even when another wallet has taken window.ethereum.
+  // window.ethereum, for a wallet that doesn't announce itself.
+  connectors: [injected()],
+  // Every wallet that announces itself through EIP-6963 (Rabby "io.rabby",
+  // MetaMask "io.metamask", Coinbase, Trust…) shows up as its own connector,
+  // even when another wallet has taken window.ethereum.
   multiInjectedProviderDiscovery: true,
   ssr: true,
   transports: {

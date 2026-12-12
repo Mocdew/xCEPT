@@ -20,6 +20,7 @@ import { formatInteger, formatNairaUnits, formatNairaWhole, shortHex } from "@/l
 import { isPayErrorCode, type PayErrorCode } from "@/lib/pay-errors";
 import { BSC_TESTNET_ID } from "@/lib/wallet";
 import { isUnknownChain, isUserRejection } from "@/lib/wallet-errors";
+import { findWallets } from "@/lib/wallet-list";
 
 import { DeleteIcon, ExternalIcon, WalletIcon } from "../../ui/icons";
 import { CustomerBar, NoticeScreen } from "./frame";
@@ -66,26 +67,9 @@ const CHIPS = ["100", "200", "500"];
 const RECEIPT_DELAY_MS = 900;
 const CNGN_FAUCET = "https://cngn.co/faucet";
 const TBNB_FAUCET = "https://www.bnbchain.org/en/testnet-faucet";
-/** Rabby first, then MetaMask, then whatever else announced itself. */
-const WALLET_ORDER = ["io.rabby", "io.metamask", "io.metamask.flask"];
 
 const ngn = (whole: string) =>
   `₦${new Intl.NumberFormat("en-US", { minimumFractionDigits: 2 }).format(Number(whole || 0))}`;
-
-/** The wallets this browser offers: announced ones by name, else the plain injected one if there is one. */
-async function findWallets(connectors: readonly Connector[]): Promise<Connector[]> {
-  const usable = await Promise.all(
-    connectors.map(async (c) => ((await c.getProvider().catch(() => undefined)) ? c : null)),
-  );
-  const found = usable.filter((c): c is Connector => c !== null);
-  const named = found.filter((c) => c.id !== "injected");
-  const list = named.length > 0 ? named : found;
-  const rank = (c: Connector) => {
-    const i = WALLET_ORDER.indexOf(c.id);
-    return i === -1 ? WALLET_ORDER.length : i;
-  };
-  return [...list].sort((a, b) => rank(a) - rank(b));
-}
 
 export function PayFlow({
   merchant,

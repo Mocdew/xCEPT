@@ -81,8 +81,14 @@ export function LiveBalance({ saved }: { saved: string | null }) {
       message={wallet.message}
       wrongNetwork={view.wrongNetwork}
       reading={reading}
-      onConnect={wallet.connect}
+      onConnect={() => wallet.connect()}
       onSwitch={wallet.switchNetwork}
+      choices={wallet.choices}
+      onChoose={(uid) => {
+        const picked = wallet.choices?.find((c) => c.uid === uid);
+        if (picked) wallet.connect(picked);
+      }}
+      onCancelChoice={wallet.cancelChoice}
       targetRef={targetRef}
     />
   );

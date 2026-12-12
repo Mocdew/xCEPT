@@ -67,7 +67,8 @@ export async function fakeWallet(page: Page, options: FakeWalletOptions = {}) {
   });
   await page.addInitScript(
     ({ wallets, reject, chainId, account, hash }) => {
-      const state = { calls: [] as string[], sent: [] as unknown[], chainId };
+      // Like a wallet on a first visit: it shares the account only once asked.
+      const state = { calls: [] as string[], sent: [] as unknown[], chainId, authorized: false };
       (window as unknown as { __wallet: typeof state }).__wallet = state;
       const listeners: Record<string, ((x: unknown) => void)[]> = {};
       const err = (code: number, message: string) => Object.assign(new Error(message), { code });
@@ -77,9 +78,10 @@ export async function fakeWallet(page: Page, options: FakeWalletOptions = {}) {
           switch (method) {
             case "eth_requestAccounts":
               if (reject === "connect") throw err(4001, "User rejected the request.");
+              state.authorized = true;
               return [account];
             case "eth_accounts":
-              return [account];
+              return state.authorized ? [account] : [];
             case "eth_chainId":
               return state.chainId;
             case "net_version":
@@ -92,8 +94,10 @@ export async function fakeWallet(page: Page, options: FakeWalletOptions = {}) {
             case "wallet_watchAsset":
               return true;
             case "wallet_requestPermissions":
-            case "wallet_getPermissions":
+              state.authorized = true;
               return [{ parentCapability: "eth_accounts" }];
+            case "wallet_getPermissions":
+              return state.authorized ? [{ parentCapability: "eth_accounts" }] : [];
             case "eth_estimateGas":
               return "0x10000";
             case "eth_gasPrice":
