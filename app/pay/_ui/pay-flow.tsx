@@ -20,7 +20,7 @@ import { formatInteger, formatNairaUnits, formatNairaWhole, shortHex } from "@/l
 import { isPayErrorCode, type PayErrorCode } from "@/lib/pay-errors";
 import { BSC_TESTNET_ID } from "@/lib/wallet";
 import { isUnknownChain, isUserRejection } from "@/lib/wallet-errors";
-import { findWallets } from "@/lib/wallet-list";
+import { findWallets, walletLabel } from "@/lib/wallet-list";
 
 import { DeleteIcon, ExternalIcon, WalletIcon } from "../../ui/icons";
 import { CustomerBar, NoticeScreen } from "./frame";
@@ -339,7 +339,7 @@ export function PayFlow({
 
   const choices: WalletChoice[] = preview?.wallets
     ? preview.wallets.map((name, i) => ({ uid: String(i), name }))
-    : (wallets ?? []).map((c) => ({ uid: c.uid, name: c.name, icon: c.icon }));
+    : (wallets ?? []).map((c) => ({ uid: c.uid, name: walletLabel(c), icon: c.icon }));
 
   const stepLabels = [
     "Connect your wallet",

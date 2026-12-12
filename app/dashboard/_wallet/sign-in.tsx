@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { useConnection, useDisconnect, useSignMessage } from "wagmi";
 
 import { shortHex } from "@/lib/format";
 import { BSC_TESTNET_ID, networkName } from "@/lib/wallet";
 import { connectErrorMessage, openShopErrorMessage, type FlowMessage } from "@/lib/wallet-errors";
+import { isWalletConnect, walletLabel } from "@/lib/wallet-list";
 import { shopFieldsSchema, signInMessage } from "@/lib/wallet-login";
 
 import { WalletIcon } from "../../ui/icons";
@@ -17,6 +18,20 @@ import { useShopSession } from "./session";
 
 type Stage = "checking" | "connect" | "connecting" | "wrongnet" | "setup";
 
+const noSubscribe = () => () => {};
+/**
+ * False while React hydrates the server's HTML, true after. wagmi may already
+ * be reconnecting by then (the layout above hydrates first), so until this is
+ * true the screen renders what the server did.
+ */
+function useHydrated() {
+  return useSyncExternalStore(
+    noSubscribe,
+    () => true,
+    () => false,
+  );
+}
+
 /**
  * The merchant's way in. The wallet is the login: connect any browser wallet
  * (Rabby first when there are several), name the
@@ -27,10 +42,13 @@ export function SignInScreen({ tab }: { tab: Tab }) {
   const connection = useConnection();
   const wallet = useMerchantWallet(null);
   /** "Rabby Wallet", "MetaMask"… once connected or connecting; "your wallet" before. */
-  const walletName = connection.connector?.name && connection.connector.id !== "injected" ? connection.connector.name : "your wallet";
+  const walletName = nameOf(connection.connector);
+
+  const hydrated = useHydrated();
 
   let stage: Stage;
-  if (wallet.view.balance === "connecting") stage = "connecting";
+  if (!hydrated) stage = "connect";
+  else if (wallet.view.balance === "connecting") stage = "connecting";
   else if (connection.status === "connected" && connection.address) {
     stage = connection.chainId === BSC_TESTNET_ID ? "setup" : "wrongnet";
   } else if (connection.status === "reconnecting" || connection.status === "connecting") stage = "checking";
@@ -66,7 +84,7 @@ export function SignInScreen({ tab }: { tab: Tab }) {
                 <>
                   <p className="signin__text">
                     <strong>
-                      {walletName === "your wallet" ? "Your wallet" : walletName} is on {networkName(connection.chainId)}.
+                      {walletName.startsWith("your ") ? `Y${walletName.slice(1)}` : walletName} is on {networkName(connection.chainId)}.
                     </strong> xCEPT runs on BNB Smart
                     Chain Testnet.
                   </p>
@@ -77,7 +95,7 @@ export function SignInScreen({ tab }: { tab: Tab }) {
                 </>
               ) : wallet.choices && wallet.choices.length > 0 ? (
                 <WalletChoices
-                  choices={wallet.choices}
+                  choices={wallet.choices?.map((c) => ({ uid: c.uid, name: walletLabel(c), icon: c.icon }))}
                   onChoose={(uid) => {
                     const picked = wallet.choices?.find((c) => c.uid === uid);
                     if (picked) wallet.connect(picked);
@@ -120,11 +138,18 @@ export function SignInScreen({ tab }: { tab: Tab }) {
   );
 }
 
+/** "Rabby Wallet", "MetaMask"…, "your wallet app" over WalletConnect, or "your wallet". */
+function nameOf(connector: { id: string; type: string; name: string } | undefined): string {
+  if (!connector) return "your wallet";
+  if (isWalletConnect(connector)) return "your wallet app";
+  return connector.name && connector.id !== "injected" ? connector.name : "your wallet";
+}
+
 function SetupForm({ address }: { address: `0x${string}` }) {
   const { signIn } = useShopSession();
   const { connector } = useConnection();
-  const walletName = connector?.name && connector.id !== "injected" ? connector.name : "your wallet";
-  const WalletName = walletName === "your wallet" ? "Your wallet" : walletName;
+  const walletName = nameOf(connector);
+  const WalletName = walletName.startsWith("your ") ? `Y${walletName.slice(1)}` : walletName;
   const { mutate: disconnect } = useDisconnect();
   const { mutateAsync: signMessageAsync } = useSignMessage();
   const [name, setName] = useState("");

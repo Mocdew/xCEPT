@@ -163,6 +163,30 @@ export async function fakeChain(page: Page, balances: { cngn: bigint; tbnb: bigi
   });
 }
 
+/** How WalletConnect is listed when NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID is set. */
+export const WALLETCONNECT = "Wallet app (WalletConnect)";
+
+/**
+ * With WalletConnect set up there's always a choice, even with one browser
+ * wallet; without it, one wallet connects straight away. Picks `name` if the
+ * list shows, and carries on if it doesn't.
+ */
+export async function pickWalletIfAsked(page: Page, name = "Rabby Wallet") {
+  const option = page.getByRole("button", { name, exact: true });
+  const asked = await option.waitFor({ timeout: 3000 }).then(
+    () => true,
+    () => false,
+  );
+  if (asked) await option.click();
+}
+
+/** The wallet buttons in a chooser, minus WalletConnect (which shows only when it's set up). */
+export async function listedWallets(page: Page, selector: string) {
+  const names = (await page.locator(selector).allInnerTexts()).map((t) => t.trim());
+  if (names.includes(WALLETCONNECT)) expect(names.at(-1)).toBe(WALLETCONNECT);
+  return names.filter((n) => n !== WALLETCONNECT);
+}
+
 export const WALLET_PAID = {
   paymentId: PAYMENT_ID,
   hash: HASH,

@@ -5,6 +5,7 @@ import { useEffect, useMemo } from "react";
 
 import { formatInteger, formatNairaUnits } from "@/lib/format";
 import { sameAddress } from "@/lib/wallet";
+import { walletLabel } from "@/lib/wallet-list";
 
 import { useFeed } from "../_live/feed";
 import { landingFigure, unitsToKobo, useLandingFigure } from "../_live/landing-ui";
@@ -83,7 +84,7 @@ export function LiveBalance({ saved }: { saved: string | null }) {
       reading={reading}
       onConnect={() => wallet.connect()}
       onSwitch={wallet.switchNetwork}
-      choices={wallet.choices}
+      choices={wallet.choices?.map((c) => ({ uid: c.uid, name: walletLabel(c), icon: c.icon }))}
       onChoose={(uid) => {
         const picked = wallet.choices?.find((c) => c.uid === uid);
         if (picked) wallet.connect(picked);
