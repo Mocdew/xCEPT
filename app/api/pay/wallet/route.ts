@@ -1,8 +1,9 @@
 import { isHash, type Hash } from "viem";
 import { z } from "zod";
 
-import { merchantIdSchema } from "@/lib/amount";
+import { chargeIdSchema, merchantIdSchema } from "@/lib/amount";
 import { ConfigError, EXPLORER_TX_URL, getReadChain } from "@/lib/chain";
+import { linkTransfer } from "@/lib/charges";
 import { formatConfirmDuration } from "@/lib/format";
 import { PAY_ERRORS, type PayErrorBody, type PayErrorCode } from "@/lib/pay-errors";
 import { findPayee, type PayeeLookup } from "@/lib/payee";
@@ -14,12 +15,15 @@ import { checkWalletTransfer, startedAt } from "@/lib/wallet-payment";
 /**
  * POST /api/pay/wallet: the customer paid from their own wallet; record it.
  *
- * Body: `{ merchantId, hash, sentAt? }`. The page sends the hash its wallet
+ * Body: `{ merchantId, hash, sentAt?, chargeId? }`. The page sends the hash its wallet
  * returned. The server waits for the transaction on BSC Testnet, checks it
  * sent test cNGN into this shop's saved wallet, and saves it as a confirmed
  * payment, so it lands on the dashboard and gets a receipt. The amount saved
  * is what the chain says arrived. Reporting the same hash again returns the
- * same payment.
+ * same payment. With `chargeId` (a counter charge), the payment is tied to
+ * that charge; without it, to the shop's open charge for exactly the amount
+ * sent, if there is one. Either way the charge's reference comes back, and a
+ * note when it wasn't paid exactly (underpaid, overpaid, duplicate, late).
  *
  * Nothing is signed or sent here: no keys, no PIN, no demo wallet.
  *
@@ -39,6 +43,7 @@ const bodySchema = z.object({
   merchantId: merchantIdSchema,
   hash: z.string().refine((h) => isHash(h), "hash must be a 0x transaction hash"),
   sentAt: z.number().optional(),
+  chargeId: chargeIdSchema.optional(),
 });
 
 export type WalletPaySuccess = {
@@ -47,6 +52,9 @@ export type WalletPaySuccess = {
   explorer: string;
   blockNumber: string;
   confirmedIn: string | null;
+  /** The counter charge it paid ("X7K2"), if any. */
+  reference: string | null;
+  chargeNote: string | null;
 };
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -71,7 +79,7 @@ export async function POST(request: Request) {
   }
   const parsed = bodySchema.safeParse(raw);
   if (!parsed.success) return errorResponse("INVALID_REQUEST");
-  const { merchantId, sentAt } = parsed.data;
+  const { merchantId, sentAt, chargeId } = parsed.data;
   const hash = parsed.data.hash.toLowerCase() as Hash;
   const explorer = `${EXPLORER_TX_URL}${hash}`;
 
@@ -135,12 +143,28 @@ export async function POST(request: Request) {
   // A hash already recorded for another shop (two shops on one wallet) stays with that shop.
   if (payment.merchant_id !== merchantId) return errorResponse("NOT_A_PAYMENT", { hash, explorer });
 
+  // The counter charge it paid. The money arrived either way, so a failure here
+  // doesn't fail the payment: it shows without the charge's reference.
+  try {
+    payment = await linkTransfer(admin, {
+      payment,
+      merchantId,
+      chargeId,
+      units: transfer.value,
+      at: transfer.blockTime,
+    });
+  } catch (err) {
+    logError("link charge", err);
+  }
+
   const body: WalletPaySuccess = {
     paymentId: payment.id,
     hash,
     explorer,
     blockNumber: transfer.blockNumber.toString(),
     confirmedIn: formatConfirmDuration(payment.created_at, payment.confirmed_at),
+    reference: payment.reference,
+    chargeNote: payment.charge_note,
   };
   return Response.json(body, { headers: NO_STORE });
 }

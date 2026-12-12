@@ -1,6 +1,7 @@
 import "server-only";
 
 import { EXPLORER_TX_URL } from "@/lib/explorer";
+import type { ChargeNote } from "@/lib/supabase/database.types";
 import {
   formatConfirmDuration,
   formatDateTime,
@@ -23,7 +24,10 @@ export type ReceiptView = {
   merchantId: string;
   merchantName: string;
   amount: string;
+  /** The counter charge's reference ("X7K2") when it paid one, else the payment's number ("0458"). */
   number: string;
+  /** How it met its counter charge, when not exactly. */
+  note: ChargeNote | null;
   time: string;
   confirmedIn: string | null;
   block: string;
@@ -40,7 +44,9 @@ export async function lookUpReceipt(client: AdminClient, rawId: string): Promise
   if (!UUID.test(rawId)) return { kind: "not_found" };
   const { data: row, error } = await client
     .from("payments")
-    .select("id, number, merchant_id, amount_kobo, tx_hash, block_number, created_at, confirmed_at, merchants(name)")
+    .select(
+      "id, number, merchant_id, amount_kobo, tx_hash, block_number, created_at, confirmed_at, reference, charge_note, merchants(name)",
+    )
     .eq("id", rawId.toLowerCase())
     .eq("status", "confirmed")
     .maybeSingle();
@@ -56,7 +62,8 @@ export async function lookUpReceipt(client: AdminClient, rawId: string): Promise
       merchantId: row.merchant_id,
       merchantName: row.merchants?.name ?? "",
       amount: formatNairaKobo(row.amount_kobo),
-      number: formatPaymentNo(row.number),
+      number: row.reference ?? formatPaymentNo(row.number),
+      note: row.charge_note,
       time: formatDateTime(row.confirmed_at),
       confirmedIn: formatConfirmDuration(row.created_at, row.confirmed_at),
       block: formatInteger(row.block_number),

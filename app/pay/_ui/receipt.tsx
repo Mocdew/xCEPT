@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import type { ReceiptView } from "@/lib/public-pages";
+import type { ChargeNote } from "@/lib/supabase/database.types";
 
 import { copyText } from "../../ui/copy";
 import { CheckIcon, CopyIcon, ExternalIcon } from "../../ui/icons";
@@ -33,6 +34,11 @@ export function Receipt({ receipt }: { receipt: ReceiptView }) {
             paid to <strong>{receipt.merchantName}</strong>
           </p>
         </div>
+        {receipt.note ? (
+          <p className="receipt__note" role="note">
+            {NOTE_TEXT[receipt.note]}
+          </p>
+        ) : null}
         <dl className="receipt__proof">
           <div>
             <dt>Payment</dt>
@@ -78,6 +84,14 @@ export function Receipt({ receipt }: { receipt: ReceiptView }) {
     </div>
   );
 }
+
+/** What the customer should know when a counter code wasn't paid exactly. */
+const NOTE_TEXT: Record<ChargeNote, string> = {
+  underpaid: "Less than the shop asked for arrived. Show the shop this receipt to settle the rest.",
+  overpaid: "More than the shop asked for arrived. Show the shop this receipt to get the difference back.",
+  duplicate: "This code had already been paid, so this is a second payment. Show the shop this receipt for a refund.",
+  late: "Paid after the code expired. It still reached the shop; show them this receipt if they ask.",
+};
 
 function CopyHashButton({ hash }: { hash: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");

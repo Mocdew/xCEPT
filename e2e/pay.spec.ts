@@ -12,6 +12,7 @@ import {
   expectDemoStrip,
   fakeChain,
   fakeWallet,
+  hydrated,
   listedWallets,
   mockNaira,
   mockWalletReport,
@@ -412,6 +413,89 @@ test.describe("paying with naira (simulated)", () => {
     await page.getByRole("button", { name: "I've paid (simulated)" }).click();
     await page.waitForURL(`**/r/${PAYMENT_ID}`);
     expect(bodies[1].idempotencyKey).not.toBe(bodies[0].idempotencyKey);
+  });
+});
+
+test.describe("a counter code (the shop set the amount)", () => {
+  const CHARGE_LIVE = "/dev/pay-preview?state=charge-live";
+  const CHARGE_ID = "0c9e7d1a-3b2f-4e6d-8a1c-5f4e3d2c1b0a";
+  const chargeState = (payable: boolean, status: string) => ({
+    id: CHARGE_ID,
+    merchantId: MERCHANT_ID,
+    reference: "H3PD",
+    status,
+    payable,
+    paymentId: null,
+  });
+
+  async function openCharge(page: import("@playwright/test").Page) {
+    await page.goto(CHARGE_LIVE);
+    await expect(page.getByRole("heading", { name: /Mama T's Kitchen/ })).toBeVisible();
+    await hydrated(page, ".pay .btn--primary");
+  }
+
+  test("the amount is locked, with the code's number; the keypad is gone", async ({ page }) => {
+    await openCharge(page);
+    await expect(page.locator(".amount__figure")).toHaveText("₦350");
+    await expect(page.locator(".amount__ref")).toHaveText("No. H3PD");
+    await expect(page.getByText("Amount set by Mama T's Kitchen")).toBeVisible();
+    await expect(page.locator(".keypad")).toHaveCount(0);
+    await expect(page.locator(".chips")).toHaveCount(0);
+    // Typing changes nothing.
+    await page.keyboard.type("9");
+    await expect(page.locator(".amount__figure")).toHaveText("₦350");
+  });
+
+  test("from a wallet: sends the code's exact units and names the code", async ({ page }) => {
+    const wallet = await fakeWallet(page);
+    await fakeChain(page, { cngn: CNGN(1000), tbnb: TBNB });
+    await page.route(`**/api/charges/${CHARGE_ID}`, (route) => route.fulfill({ json: chargeState(true, "open") }));
+    const reports = await mockWalletReport(page, { status: 200, json: { ...WALLET_PAID, reference: "H3PD" } });
+    await stubReceiptPage(page);
+
+    await openCharge(page);
+    await page.getByRole("button", { name: "Pay from my wallet" }).click();
+    await pickWalletIfAsked(page);
+    await page.waitForURL(`**/r/${PAYMENT_ID}`);
+
+    expect(wallet.sent).toHaveLength(1);
+    expect(wallet.sent[0].data).toBe(
+      encodeFunctionData({
+        abi: parseAbi(["function transfer(address to, uint256 amount) returns (bool)"]),
+        functionName: "transfer",
+        args: [SHOP_WALLET, BigInt(350_004_211)],
+      }),
+    );
+    expect(reports[0]).toMatchObject({ merchantId: MERCHANT_ID, hash: HASH, chargeId: CHARGE_ID });
+  });
+
+  test("already paid while the page was open: stops before the wallet sends", async ({ page }) => {
+    const wallet = await fakeWallet(page);
+    await fakeChain(page, { cngn: CNGN(1000), tbnb: TBNB });
+    await page.route(`**/api/charges/${CHARGE_ID}`, (route) => route.fulfill({ json: chargeState(false, "paid") }));
+    await openCharge(page);
+    await page.getByRole("button", { name: "Pay from my wallet" }).click();
+    await pickWalletIfAsked(page);
+    await expect(page.getByRole("heading", { name: "This code is already paid" })).toBeVisible();
+    await expect(page.getByText(/^Nothing was sent/)).toBeVisible();
+    expect(wallet.sent).toHaveLength(0);
+  });
+
+  test("with naira: the transfer card names the code, and the charge goes to the server", async ({ page }) => {
+    const bodies = await mockNaira(page, { stream: NAIRA_STREAM });
+    await stubReceiptPage(page);
+    await openCharge(page);
+    await page.getByRole("button", { name: "Pay with naira" }).click();
+    await expect(page.locator(".naira__rows")).toContainText("No. H3PD");
+    await page.getByRole("button", { name: "I've paid (simulated)" }).click();
+    await page.waitForURL(`**/r/${PAYMENT_ID}`);
+    expect(bodies[0]).toMatchObject({ merchantId: MERCHANT_ID, amount: "350", chargeId: CHARGE_ID });
+  });
+
+  test("an expired code says so, and nothing was sent", async ({ page }) => {
+    await page.goto("/dev/pay-preview?state=charge-expired");
+    await expect(page.getByRole("heading", { name: "This code expired" })).toBeVisible();
+    await expectDemoStrip(page);
   });
 });
 

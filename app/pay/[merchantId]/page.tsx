@@ -1,14 +1,17 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
-import { merchantIdSchema } from "@/lib/amount";
+import { chargeIdSchema, merchantIdSchema } from "@/lib/amount";
 import { ConfigError, getReadChain } from "@/lib/chain";
+import { findCharge, findChargePayment, isPayable } from "@/lib/charges";
+import { formatClock } from "@/lib/format";
 import { findPayee, type PayeeLookup } from "@/lib/payee";
 import { getAdminClient } from "@/lib/supabase/admin";
 
 import { CustomerFrame, NoticeScreen, PaySkeleton } from "../_ui/frame";
-import { NoWalletScreen, PayFlow, UnknownMerchantScreen } from "../_ui/pay-flow";
+import { NoWalletScreen, PayFlow, UnknownMerchantScreen, type PayCharge } from "../_ui/pay-flow";
 import { PayWalletProviders } from "../_ui/wallet-providers";
 
 export const metadata: Metadata = {
@@ -24,18 +27,60 @@ export const metadata: Metadata = {
  * sends test cNGN straight to that wallet, or the customer takes the naira
  * route (simulated) and the demo's own wallet sends it. The wallet address
  * isn't a secret: it's on every payment on the chain.
+ *
+ * `?c={chargeId}`: a counter charge (phase 9). The shop set the amount, so the
+ * page opens with it locked and shows the charge's reference. A charge that
+ * was already paid, or ran out, gets its own screen before anything is sent.
  */
-export default function PayPage({ params }: PageProps<"/pay/[merchantId]">) {
+export default function PayPage({ params, searchParams }: PageProps<"/pay/[merchantId]">) {
   return (
     <Suspense fallback={<PaySkeleton />}>
-      {params.then(({ merchantId }) => (
-        <Pay merchantId={merchantId} />
+      {Promise.all([params, searchParams]).then(([{ merchantId }, query]) => (
+        <Pay merchantId={merchantId} chargeId={typeof query.c === "string" ? query.c : null} />
       ))}
     </Suspense>
   );
 }
 
-async function Pay({ merchantId }: { merchantId: string }) {
+type ChargeLookup =
+  | { kind: "none" }
+  | { kind: "open"; charge: PayCharge }
+  | { kind: "invalid" }
+  | { kind: "paid"; reference: string; paidAt: string | null; paymentId: string | null }
+  | { kind: "expired"; reference: string }
+  | { kind: "unavailable" };
+
+async function lookUpCharge(merchantId: string, rawId: string | null): Promise<ChargeLookup> {
+  if (rawId === null) return { kind: "none" };
+  const id = chargeIdSchema.safeParse(rawId);
+  if (!id.success) return { kind: "invalid" };
+  try {
+    const admin = getAdminClient();
+    const charge = await findCharge(admin, id.data);
+    if (!charge || charge.merchant_id !== merchantId) return { kind: "invalid" };
+    if (isPayable(charge, Date.now())) {
+      return {
+        kind: "open",
+        charge: {
+          id: charge.id,
+          reference: charge.reference,
+          // Counter amounts are whole naira.
+          amount: String(Math.trunc(charge.amount_kobo / 100)),
+          units: String(charge.amount_units),
+          expiresAt: charge.expires_at,
+        },
+      };
+    }
+    if (charge.status === "open" || charge.status === "expired") return { kind: "expired", reference: charge.reference };
+    const payment = await findChargePayment(admin, charge.id);
+    return { kind: "paid", reference: charge.reference, paidAt: charge.paid_at, paymentId: payment?.id ?? null };
+  } catch (err) {
+    console.error(`[pay] ${err instanceof Error ? err.message : "charge lookup failed"}`);
+    return { kind: "unavailable" };
+  }
+}
+
+async function Pay({ merchantId, chargeId }: { merchantId: string; chargeId: string | null }) {
   await connection();
 
   const id = merchantIdSchema.safeParse(merchantId);
@@ -95,6 +140,66 @@ async function Pay({ merchantId }: { merchantId: string }) {
     );
   }
 
+  const found = await lookUpCharge(lookup.merchantId, chargeId);
+  const openPage = `/pay/${encodeURIComponent(lookup.merchantId)}`;
+  if (found.kind === "invalid" || found.kind === "unavailable") {
+    return (
+      <CustomerFrame>
+        <NoticeScreen
+          icon={found.kind === "invalid" ? "scan" : "alert"}
+          tone="quiet"
+          title={found.kind === "invalid" ? "This code isn't valid" : "Payments aren't working right now"}
+          actions={
+            <Link className="btn btn--ghost btn--md" href={openPage}>
+              Pay {lookup.name} another amount
+            </Link>
+          }
+        >
+          <p>
+            {found.kind === "invalid"
+              ? `Nothing was sent. Ask ${lookup.name} to show their code again, and scan that.`
+              : "Nothing was sent. Try again in a moment."}
+          </p>
+        </NoticeScreen>
+      </CustomerFrame>
+    );
+  }
+  if (found.kind === "expired") {
+    return (
+      <CustomerFrame>
+        <NoticeScreen icon="scan" tone="quiet" title="This code expired">
+          <p>
+            Nothing was sent. Counter codes last 15 minutes: ask {lookup.name} to show No. {found.reference} again, and
+            scan the new one.
+          </p>
+        </NoticeScreen>
+      </CustomerFrame>
+    );
+  }
+  if (found.kind === "paid") {
+    return (
+      <CustomerFrame>
+        <NoticeScreen
+          icon="check"
+          tone="quiet"
+          title={`No. ${found.reference} is already paid`}
+          actions={
+            found.paymentId ? (
+              <Link className="btn btn--ghost btn--md" href={`/r/${found.paymentId}`}>
+                See the receipt
+              </Link>
+            ) : undefined
+          }
+        >
+          <p>
+            {found.paidAt ? `It was paid at ${formatClock(found.paidAt)}. ` : ""}Nothing more is needed, and nothing was
+            sent now.
+          </p>
+        </NoticeScreen>
+      </CustomerFrame>
+    );
+  }
+
   return (
     <CustomerFrame>
       <PayWalletProviders>
@@ -102,6 +207,7 @@ async function Pay({ merchantId }: { merchantId: string }) {
           merchant={{ id: lookup.merchantId, name: lookup.name, area: lookup.area, walletAddress: lookup.walletAddress }}
           token={token}
           naira={naira}
+          charge={found.kind === "open" ? found.charge : null}
         />
       </PayWalletProviders>
     </CustomerFrame>

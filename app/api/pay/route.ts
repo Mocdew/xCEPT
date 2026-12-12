@@ -11,6 +11,7 @@ import {
 
 import { isOverCap, payRequestSchema, toKobo, type PayRequest } from "@/lib/amount";
 import { ConfigError, EXPLORER_TX_URL, erc20Abi, getChain } from "@/lib/chain";
+import { findCharge, isPayable, linkTransfer } from "@/lib/charges";
 import { formatConfirmDuration } from "@/lib/format";
 import {
   NDJSON,
@@ -32,7 +33,7 @@ import {
 } from "@/lib/payment-record";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getAdminClient, type AdminClient } from "@/lib/supabase/admin";
-import type { PaymentRecord } from "@/lib/supabase/database.types";
+import type { ChargeRecord, PaymentRecord } from "@/lib/supabase/database.types";
 import { SupabaseConfigError } from "@/lib/supabase/env";
 
 // Waiting for the lock, sending and one BSC Testnet block normally take a few
@@ -48,6 +49,9 @@ const MIN_RECEIPT_WAIT_MS = 5_000;
 const RECEIPT_POLL_MS = 500;
 
 type Chain = ReturnType<typeof getChain>;
+
+/** The counter charge a naira payment pays: its id and the exact units it sends. */
+type ChargeLink = { id: string; units: bigint } | null;
 
 type Outcome =
   | ({ kind: "confirmed"; blockNumber: string; confirmedIn: string | null } & PaySuccessBody)
@@ -92,7 +96,10 @@ const explorerUrl = (hash: string) => `${EXPLORER_TX_URL}${hash}`;
  * on-ramp partner) sends the shop `amount` naira of test cNGN. Success is
  * reported only once the transfer is confirmed on chain.
  *
- * Body: `{ merchantId, amount, idempotencyKey }`. In order: validate,
+ * Body: `{ merchantId, amount, idempotencyKey, chargeId? }`. With `chargeId`
+ * (a counter charge), the amount must be the charge's, the charge must still
+ * be open, and the exact units sent are the charge's (with its tail), so the
+ * payment is tied to it. In order: validate,
  * rate-limit the visitor, check the cap, look up the merchant, answer a repeated key from its payment, check the demo
  * wallet, record a `pending` payment, take the payer lock, sign, save the hash,
  * send, wait for the receipt, then mark the payment `confirmed` or `failed`.
@@ -161,8 +168,22 @@ export async function POST(request: Request) {
     logError("config", err instanceof ConfigError ? err : new Error("chain setup failed"));
     return errorResponse("MISCONFIGURED");
   }
-  const value = parseUnits(input.amount, chain.decimals);
   const amountKobo = Number(toKobo(input.amount)); // at most the cap: a small integer
+
+  // A counter charge: this shop's, for this amount.
+  let charge: ChargeRecord | null = null;
+  if (input.chargeId) {
+    try {
+      charge = await findCharge(admin, input.chargeId);
+    } catch (err) {
+      logError("charge", err);
+      return errorResponse("DB_UNAVAILABLE");
+    }
+    if (!charge || charge.merchant_id !== input.merchantId) return errorResponse("UNKNOWN_CHARGE");
+    if (charge.amount_kobo !== amountKobo) return errorResponse("INVALID_REQUEST");
+  }
+  const value = charge ? BigInt(charge.amount_units) : parseUnits(input.amount, chain.decimals);
+  const link: ChargeLink = charge ? { id: charge.id, units: value } : null;
 
   // A repeated key gets the first attempt's result, whatever the wallet holds now.
   let existing: PaymentRecord | null;
@@ -172,7 +193,12 @@ export async function POST(request: Request) {
     logError("payment", err);
     return errorResponse("DB_UNAVAILABLE");
   }
-  if (existing) return outcomeResponse(await resumePayment(admin, chain, existing, input, amountKobo));
+  if (existing) return outcomeResponse(await resumePayment(admin, chain, existing, input, amountKobo, link));
+
+  // Only a new payment needs the charge to be payable (a repeat above may be the one that paid it).
+  if (charge && !isPayable(charge, Date.now())) {
+    return errorResponse(charge.status === "open" || charge.status === "expired" ? "CHARGE_EXPIRED" : "CHARGE_PAID");
+  }
 
   // 5. Can the naira route's wallet cover it (test cNGN, and tBNB for gas)?
   try {
@@ -192,7 +218,7 @@ export async function POST(request: Request) {
       idempotencyKey: input.idempotencyKey,
     });
     if (inserted.kind === "duplicate") {
-      return outcomeResponse(await resumePayment(admin, chain, inserted.payment, input, amountKobo));
+      return outcomeResponse(await resumePayment(admin, chain, inserted.payment, input, amountKobo, link));
     }
     payment = inserted.payment;
   } catch (err) {
@@ -203,7 +229,7 @@ export async function POST(request: Request) {
   // 7–9 run in sendPayment. Plain JSON waits for the outcome; the stream
   // reports each step. Either way the work finishes even if the visitor leaves.
   const run = (emit: (event: PayEvent) => void) =>
-    sendPayment({ admin, chain, payment, to, value, started, emit });
+    sendPayment({ admin, chain, payment, to, value, link, started, emit });
 
   if (!(request.headers.get("accept") ?? "").includes(NDJSON)) {
     return outcomeResponse(await run(() => {}));
@@ -293,6 +319,7 @@ async function confirm(
   payment: PaymentRecord,
   hash: string,
   blockNumber: bigint,
+  link: ChargeLink,
 ): Promise<Outcome> {
   const confirmedAt = new Date();
   let row: PaymentRecord;
@@ -303,6 +330,20 @@ async function confirm(
     // success the receipt can't show; a retry with the same key fixes the row.
     logError("mark confirmed", err);
     return fail("DB_UNAVAILABLE", { paymentId: payment.id, hash, explorer: explorerUrl(hash) });
+  }
+  if (link) {
+    // The money arrived either way: a failed link only leaves the payment without the charge's reference.
+    try {
+      row = await linkTransfer(admin, {
+        payment: row,
+        merchantId: row.merchant_id,
+        chargeId: link.id,
+        units: link.units,
+        at: confirmedAt,
+      });
+    } catch (err) {
+      logError("link charge", err);
+    }
   }
   return {
     kind: "confirmed",
@@ -321,10 +362,11 @@ async function sendPayment(args: {
   payment: PaymentRecord;
   to: Address;
   value: bigint;
+  link: ChargeLink;
   started: number;
   emit: (event: PayEvent) => void;
 }): Promise<Outcome> {
-  const { admin, chain, payment, to, value, started, emit } = args;
+  const { admin, chain, payment, to, value, link, started, emit } = args;
   const { account, token, publicClient, walletClient } = chain;
   const paymentId = payment.id;
 
@@ -410,7 +452,7 @@ async function sendPayment(args: {
         await markFailedQuietly(admin, paymentId);
         return fail("TX_FAILED", { paymentId, hash, explorer: explorerUrl(hash) });
       }
-      return await confirm(admin, payment, hash, receipt.blockNumber);
+      return await confirm(admin, payment, hash, receipt.blockNumber, link);
     } catch (err) {
       logError("receipt", err);
       // Sent but not confirmed in time. The row stays pending with its hash;
@@ -434,6 +476,7 @@ async function resumePayment(
   payment: PaymentRecord,
   input: PayRequest,
   amountKobo: number,
+  link: ChargeLink,
 ): Promise<Outcome> {
   if (payment.merchant_id !== input.merchantId || payment.amount_kobo !== amountKobo) {
     return fail("KEY_REUSED");
@@ -463,7 +506,7 @@ async function resumePayment(
       await markFailedQuietly(admin, paymentId);
       return fail("TX_FAILED", { paymentId, ...proof });
     }
-    return await confirm(admin, payment, hash, receipt.blockNumber);
+    return await confirm(admin, payment, hash, receipt.blockNumber, link);
   } catch (err) {
     if (err instanceof TransactionReceiptNotFoundError) {
       return fail("NOT_CONFIRMED", { paymentId, ...proof });

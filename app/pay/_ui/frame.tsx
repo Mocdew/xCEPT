@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { AlertIcon, BackIcon, BrandMark, ScanIcon, WalletIcon } from "../../ui/icons";
+import { AlertIcon, BackIcon, BrandMark, CheckIcon, ScanIcon, WalletIcon } from "../../ui/icons";
 
 /**
  * The customer's phone column. Full-bleed on a phone; on a wider screen a
@@ -32,7 +32,7 @@ export function CustomerBar({ onBack, backLabel }: { onBack?: () => void; backLa
   );
 }
 
-const NOTICE_ICONS = { scan: ScanIcon, wallet: WalletIcon, alert: AlertIcon } as const;
+const NOTICE_ICONS = { scan: ScanIcon, wallet: WalletIcon, alert: AlertIcon, check: CheckIcon } as const;
 
 /**
  * A whole-screen message: the concept's "Demo wallet empty" layout, reused for

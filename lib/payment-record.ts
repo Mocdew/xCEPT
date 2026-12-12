@@ -20,7 +20,7 @@ export class PaymentStoreError extends Error {
 }
 
 const COLUMNS =
-  "id, number, merchant_id, amount_kobo, status, tx_hash, block_number, idempotency_key, created_at, confirmed_at";
+  "id, number, merchant_id, amount_kobo, status, tx_hash, block_number, idempotency_key, created_at, confirmed_at, charge_id, reference, charge_note";
 
 /** The payment made with this idempotency key, if any. */
 export async function findPaymentByKey(client: Client, key: string): Promise<PaymentRecord | null> {

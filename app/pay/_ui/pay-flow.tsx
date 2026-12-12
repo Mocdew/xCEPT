@@ -23,7 +23,8 @@ import { isUnknownChain, isUserRejection } from "@/lib/wallet-errors";
 import { findWallets, walletLabel } from "@/lib/wallet-list";
 
 import { FREE_HOST_NOTE, FreeHostNote } from "../../ui/free-host-note";
-import { DeleteIcon, ExternalIcon, WalletIcon } from "../../ui/icons";
+import { ExternalIcon, WalletIcon } from "../../ui/icons";
+import { Keypad } from "../../ui/keypad";
 import { CustomerBar, NoticeScreen } from "./frame";
 
 /**
@@ -37,10 +38,16 @@ import { CustomerBar, NoticeScreen } from "./frame";
  * - With naira (simulated): the customer "transfers" naira (nothing moves in
  *   this demo), and POST /api/pay has the demo's own wallet, standing in for
  *   an on-ramp partner, send the shop the test cNGN. Capped per payment.
+ *
+ * With a counter charge (`charge`, from a counter QR code's `?c=`), the shop
+ * set the amount: it's locked, the reference ("No. X7K2") shows, and either
+ * route sends the charge's exact units, so the payment is tied to it.
  */
 
 export type PayMerchant = { id: string; name: string; area: string | null; walletAddress: Address };
 export type PayToken = { address: Address; decimals: number };
+/** A counter charge: the amount the shop set (whole naira), its reference, and the exact units to send. */
+export type PayCharge = { id: string; reference: string; amount: string; units: string; expiresAt: string };
 
 type Screen = "pay" | "choose" | "nowallet" | "naira" | "wallet" | "short" | "declined" | "fail" | "gone";
 /** How this attempt pays: the customer's own wallet, or the naira route. */
@@ -85,11 +92,13 @@ export function PayFlow({
   merchant,
   token,
   naira = null,
+  charge = null,
   preview,
 }: {
   merchant: PayMerchant;
   token: PayToken;
   naira?: PayNaira | null;
+  charge?: PayCharge | null;
   preview?: PayPreview;
 }) {
   const router = useRouter();
@@ -102,7 +111,7 @@ export function PayFlow({
   const { mutate: watchAsset } = useWatchAsset();
 
   const [screen, setScreen] = useState<Screen>(preview?.screen ?? "pay");
-  const [amount, setAmount] = useState(preview?.amount ?? "");
+  const [amount, setAmount] = useState(charge?.amount ?? preview?.amount ?? "");
   const [steps, setSteps] = useState<Steps>(preview?.steps ?? ["active", "pending", "pending"]);
   const [proof, setProof] = useState(preview?.proof ?? "");
   const [fail, setFail] = useState<Fail>(preview?.fail ?? { kind: "NETWORK" });
@@ -161,6 +170,7 @@ export function PayFlow({
 
   // ---------- Amount ----------
   function pressAmount(k: string) {
+    if (charge) return; // the shop set it
     setAmount((a) => {
       if (k === "del") return a.slice(0, -1);
       if (a.length >= MAX_DIGITS || (a === "" && k === "0")) return a;
@@ -193,7 +203,8 @@ export function PayFlow({
   // ---------- The wallet pays ----------
   async function start(connector: Connector) {
     chosen.current = connector;
-    const units = parseUnits(amount, token.decimals);
+    // A counter charge sends its exact units (with the tail that ties it to the charge).
+    const units = charge ? BigInt(charge.units) : parseUnits(amount, token.decimals);
     setSteps(["active", "pending", "pending"]);
     setProof("");
     setScreen("wallet");
@@ -241,6 +252,14 @@ export function PayFlow({
       console.warn(`[pay] balance check skipped: ${err instanceof Error ? err.name : "unknown"}`);
     }
 
+    // A counter charge may have been paid, or run out, while this page was open.
+    if (charge) {
+      const state = await chargeState(charge.id);
+      if (state === "paid") return stop("CHARGE_PAID");
+      if (state === "expired") return stop("CHARGE_EXPIRED");
+      if (state === "unknown") return stop("UNKNOWN_CHARGE");
+    }
+
     // 3. The customer approves the transfer in their wallet.
     setSteps(["done", "active", "pending"]);
     const sentAt = Date.now();
@@ -275,7 +294,7 @@ export function PayFlow({
       res = await fetch("/api/pay/wallet", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ merchantId: merchant.id, hash: tx.hash, sentAt: tx.sentAt }),
+        body: JSON.stringify({ merchantId: merchant.id, hash: tx.hash, sentAt: tx.sentAt, chargeId: charge?.id }),
         cache: "no-store",
       });
       json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
@@ -325,7 +344,7 @@ export function PayFlow({
       res = await fetch("/api/pay", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: NDJSON },
-        body: JSON.stringify({ merchantId: merchant.id, amount, idempotencyKey: key }),
+        body: JSON.stringify({ merchantId: merchant.id, amount, idempotencyKey: key, chargeId: charge?.id }),
         cache: "no-store",
       });
     } catch {
@@ -400,6 +419,20 @@ export function PayFlow({
     stop(code, detail);
   }
 
+  /** Is the counter charge still payable? "open" also when the check itself fails: the server checks again. */
+  async function chargeState(id: string): Promise<"open" | "paid" | "expired" | "unknown"> {
+    try {
+      const res = await fetch(`/api/charges/${encodeURIComponent(id)}`, { cache: "no-store" });
+      if (res.status === 404) return "unknown";
+      if (!res.ok) return "open";
+      const json = (await res.json()) as { payable?: unknown; status?: unknown };
+      if (json.payable === true) return "open";
+      return json.status === "expired" || json.status === "open" ? "expired" : "paid";
+    } catch {
+      return "open";
+    }
+  }
+
   function decline(stage: "connect" | "approve") {
     setDeclined(stage);
     setScreen("declined");
@@ -437,6 +470,7 @@ export function PayFlow({
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
   onKey.current = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || screen !== "pay") return;
+    if (charge && e.key !== "Enter") return;
     const target = e.target instanceof Element ? e.target : document.body;
     if (target.closest("input, textarea, select, [contenteditable='true']")) return;
     let k: string | null = null;
@@ -483,7 +517,7 @@ export function PayFlow({
   return (
     <div className="cflow" ref={root}>
       {screen === "pay" && (
-        <div className="cscreen pay">
+        <div className={charge ? "cscreen pay pay--charge" : "cscreen pay"}>
           <CustomerBar />
           <div className="payee">
             <span className="payee__avatar" aria-hidden="true">
@@ -502,17 +536,28 @@ export function PayFlow({
               {formatNairaWhole(value)}
             </p>
             <p className="amount__help" id="amount-help">
-              Sent from your wallet, straight to {merchant.name}
+              {charge
+                ? `Amount set by ${merchant.name} · sent from your wallet, straight to them`
+                : `Sent from your wallet, straight to ${merchant.name}`}
             </p>
+            {charge ? (
+              <p className="amount__ref">
+                No. <span className="mono">{charge.reference}</span>
+              </p>
+            ) : null}
           </div>
-          <div className="chips" role="group" aria-label="Quick amounts">
-            {CHIPS.map((c) => (
-              <button key={c} className="chip" type="button" aria-pressed={amount === c} onClick={() => setAmount(c)}>
-                {formatNairaWhole(Number(c))}
-              </button>
-            ))}
-          </div>
-          <Keypad label="Amount keypad" onPress={pressAmount} pressed={pressed} />
+          {charge ? null : (
+            <>
+              <div className="chips" role="group" aria-label="Quick amounts">
+                {CHIPS.map((c) => (
+                  <button key={c} className="chip" type="button" aria-pressed={amount === c} onClick={() => setAmount(c)}>
+                    {formatNairaWhole(Number(c))}
+                  </button>
+                ))}
+              </div>
+              <Keypad label="Amount keypad" onPress={pressAmount} pressed={pressed} />
+            </>
+          )}
           <div className="cfoot">
             {naira ? null : (
               <p className="cfoot__note">Paid in test cNGN on BNB Smart Chain Testnet · a tiny tBNB network fee</p>
@@ -573,6 +618,14 @@ export function PayFlow({
                 <dt>Reference</dt>
                 <dd className="mono">{reference}</dd>
               </div>
+              {charge ? (
+                <div>
+                  <dt>For</dt>
+                  <dd>
+                    No. <span className="mono">{charge.reference}</span>
+                  </dd>
+                </div>
+              ) : null}
             </dl>
             <p className="naira__text">
               In a live version you&apos;d send naira by bank transfer, and a partner would turn it into cNGN for{" "}
@@ -704,40 +757,6 @@ export function PayFlow({
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>
-    </div>
-  );
-}
-
-function Keypad({
-  label,
-  onPress,
-  pressed,
-}: {
-  label: string;
-  onPress: (k: string) => void;
-  pressed: string | null;
-}) {
-  const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
-  const cls = (k: string) => (pressed === k ? "key is-press" : "key");
-  return (
-    <div className="keypad" role="group" aria-label={label}>
-      {keys.map((k) => (
-        <button key={k} className={cls(k)} type="button" onClick={() => onPress(k)}>
-          {k}
-        </button>
-      ))}
-      <span className="key key--blank" aria-hidden="true" />
-      <button className={cls("0")} type="button" onClick={() => onPress("0")}>
-        0
-      </button>
-      <button
-        className={`${cls("del")} key--icon`}
-        type="button"
-        onClick={() => onPress("del")}
-        aria-label="Delete last digit"
-      >
-        <DeleteIcon />
-      </button>
     </div>
   );
 }
@@ -889,6 +908,29 @@ function FailScreen({
       <span className="sr-only"> (opens in a new tab)</span>
     </a>
   ) : null;
+
+  // A counter charge that can't be paid any more: nothing was sent, on either route.
+  if (fail.kind === "CHARGE_PAID") {
+    return (
+      <NoticeScreen icon="check" tone="quiet" title="This code is already paid">
+        <p>Nothing was sent. The shop&apos;s code was paid a moment ago; if that wasn&apos;t you, ask for a new one.</p>
+      </NoticeScreen>
+    );
+  }
+  if (fail.kind === "CHARGE_EXPIRED") {
+    return (
+      <NoticeScreen icon="scan" tone="quiet" title="This code expired">
+        <p>Nothing was sent. Counter codes last 15 minutes: ask the shop to show it again, and scan the new one.</p>
+      </NoticeScreen>
+    );
+  }
+  if (fail.kind === "UNKNOWN_CHARGE") {
+    return (
+      <NoticeScreen icon="scan" tone="quiet" title="This code isn't valid">
+        <p>Nothing was sent. Ask the shop to show their code again, and scan that.</p>
+      </NoticeScreen>
+    );
+  }
 
   if (fail.route === "naira") {
     const retry = (

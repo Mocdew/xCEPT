@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import type { ReceiptView } from "@/lib/public-pages";
 
 import { CustomerFrame, NoticeScreen, PaySkeleton } from "../../pay/_ui/frame";
-import { NoWalletScreen, PayFlow, UnknownMerchantScreen, type PayPreview } from "../../pay/_ui/pay-flow";
+import { NoWalletScreen, PayFlow, UnknownMerchantScreen, type PayCharge, type PayPreview } from "../../pay/_ui/pay-flow";
 import { Receipt } from "../../pay/_ui/receipt";
 import { PayWalletProviders } from "../../pay/_ui/wallet-providers";
 
@@ -34,6 +34,7 @@ const RECEIPT: ReceiptView = {
   merchantName: MERCHANT.name,
   amount: "₦500.00",
   number: "0459",
+  note: null,
   time: "11 Dec 2026, 2:43 PM",
   confirmedIn: "3.2s",
   block: "147,805,431",
@@ -90,10 +91,34 @@ const FLOW: Record<string, PayPreview> = {
   },
   "naira-lost-connection": { screen: "fail", fail: { kind: "NETWORK", route: "naira" } },
   "naira-not-sent": { screen: "fail", fail: { kind: "TX_FAILED", route: "naira" } },
+  // Phase 9: a counter charge (the shop set the amount).
+  charge: { screen: "pay" },
+  "charge-naira": { screen: "pay" },
+  "charge-paid": { screen: "fail", fail: { kind: "CHARGE_PAID" } },
+  "charge-expired": { screen: "fail", fail: { kind: "CHARGE_EXPIRED" } },
+};
+
+/** The counter charge each "charge" state pays: over the naira cap, and under it. */
+const CHARGE_FOR: Record<string, PayCharge> = {
+  charge: {
+    id: "6b1d2f0e-6a43-4c1b-9b8e-2f0d8c7a5e11",
+    reference: "X7K2",
+    amount: "2350",
+    units: "2350000137",
+    expiresAt: "2026-12-12T12:00:00.000Z",
+  },
+  "charge-naira": {
+    id: "0c9e7d1a-3b2f-4e6d-8a1c-5f4e3d2c1b0a",
+    reference: "H3PD",
+    amount: "350",
+    units: "350004211",
+    expiresAt: "2026-12-12T12:00:00.000Z",
+  },
 };
 // "live": the real flow with no preview prop: it really talks to a wallet and POSTs /api/pay/wallet or /api/pay.
 // For checking the client by hand (stub fetch in the console); never in production.
-const OTHER = ["live", "receipt", "receipt-missing", "not-found", "no-wallet", "unavailable", "loading"] as const;
+// "charge-live": the same, paying the counter charge "charge-naira" (₦350, No. H3PD).
+const OTHER = ["live", "charge-live", "receipt", "receipt-missing", "not-found", "no-wallet", "unavailable", "loading"] as const;
 const PAY_PREVIEW_STATES = [...Object.keys(FLOW), ...OTHER];
 
 export default function PayPreviewPage({ searchParams }: PageProps<"/dev/pay-preview">) {
@@ -113,7 +138,14 @@ function Preview({ state }: { state: string }) {
     return (
       <CustomerFrame>
         <PayWalletProviders>
-          <PayFlow key={state} merchant={MERCHANT} token={TOKEN} naira={NAIRA} preview={FLOW[state]} />
+          <PayFlow
+            key={state}
+            merchant={MERCHANT}
+            token={TOKEN}
+            naira={NAIRA}
+            charge={CHARGE_FOR[state] ?? null}
+            preview={FLOW[state]}
+          />
         </PayWalletProviders>
       </CustomerFrame>
     );
@@ -124,6 +156,14 @@ function Preview({ state }: { state: string }) {
         <CustomerFrame>
           <PayWalletProviders>
             <PayFlow merchant={MERCHANT} token={TOKEN} naira={NAIRA} />
+          </PayWalletProviders>
+        </CustomerFrame>
+      );
+    case "charge-live":
+      return (
+        <CustomerFrame>
+          <PayWalletProviders>
+            <PayFlow merchant={MERCHANT} token={TOKEN} naira={NAIRA} charge={CHARGE_FOR["charge-naira"]} />
           </PayWalletProviders>
         </CustomerFrame>
       );

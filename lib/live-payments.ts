@@ -1,6 +1,6 @@
 import type { LandingItem, LandingSnapshot } from "./landing";
 import { ledgerSummary, toPaymentView, type PaymentRow, type PaymentView } from "./payment-view";
-import type { PaymentStatus } from "./supabase/database.types";
+import type { ChargeNote, PaymentStatus } from "./supabase/database.types";
 
 /**
  * Today's payments as the dashboard keeps them live: the server's first read,
@@ -9,12 +9,15 @@ import type { PaymentStatus } from "./supabase/database.types";
  */
 
 /** The columns the dashboard reads, for the browser's refetch. */
-export const PAYMENT_COLUMNS = "id, number, amount_kobo, status, tx_hash, block_number, created_at, confirmed_at";
+export const PAYMENT_COLUMNS =
+  "id, number, amount_kobo, status, tx_hash, block_number, created_at, confirmed_at, reference, charge_note";
 
 /** A payment confirmed longer ago than this is history, not news: it joins the ledger without landing. */
 export const STALE_LANDING_MS = 10 * 60 * 1000;
 
 const STATUSES: readonly PaymentStatus[] = ["pending", "confirmed", "failed"];
+const NOTES: readonly ChargeNote[] = ["underpaid", "overpaid", "duplicate", "late"];
+const isChargeNote = (v: unknown): v is ChargeNote => typeof v === "string" && NOTES.includes(v as ChargeNote);
 
 /**
  * A Realtime postgres_changes payload → the row it carries, or null when it
@@ -36,6 +39,8 @@ export function rowFromChange(payload: { eventType?: string; new?: unknown }): P
     block_number: typeof r.block_number === "number" ? r.block_number : null,
     created_at: r.created_at,
     confirmed_at: typeof r.confirmed_at === "string" ? r.confirmed_at : null,
+    reference: typeof r.reference === "string" ? r.reference : null,
+    charge_note: isChargeNote(r.charge_note) ? r.charge_note : null,
   };
 }
 

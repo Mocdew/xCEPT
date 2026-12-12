@@ -28,6 +28,8 @@ function item(number: number, naira = 500, block = 1000 + number): LandingItem {
       block_number: block,
       created_at: created,
       confirmed_at: "2026-12-11T13:41:00.400Z",
+      reference: null,
+      charge_note: null,
     }),
     blockNumber: block,
   };

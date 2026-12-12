@@ -148,7 +148,10 @@ function LedgerRow({ payment: p }: { payment: LedgerPayment }) {
         {p.finding ? (
           <span className="status status--finding">Finding…</span>
         ) : (
-          <Status status={p.status} className={resolved} />
+          <>
+            <Status status={p.status} className={resolved} />
+            {p.note ? <span className="status__note">{p.note}</span> : null}
+          </>
         )}
       </td>
       <td className="c-tx">

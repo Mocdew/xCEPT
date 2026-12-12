@@ -1,4 +1,4 @@
-import type { PaymentStatus } from "./supabase/database.types";
+import type { ChargeNote, PaymentStatus } from "./supabase/database.types";
 import {
   formatClock,
   formatConfirmDuration,
@@ -19,12 +19,20 @@ export type PaymentRow = {
   block_number: number | null;
   created_at: string;
   confirmed_at: string | null;
+  /** The counter charge's reference ("X7K2"), when it paid one. */
+  reference: string | null;
+  charge_note: ChargeNote | null;
 };
 
 /** One payment, formatted for the pair and the ledger. Serializable. */
 export type PaymentView = {
   id: string;
+  /** The counter charge's reference ("X7K2") when it paid one, else the payment's number ("0458"). */
   no: string;
+  /** The counter charge's reference, if any. */
+  reference: string | null;
+  /** How it met its charge, when not exactly: "Underpaid", "Overpaid", "Paid twice", "Paid late". */
+  note: string | null;
   amount: string;
   amountKobo: number;
   status: PaymentStatus;
@@ -39,12 +47,21 @@ export type PaymentView = {
 
 const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 
+export const CHARGE_NOTE_LABEL: Record<ChargeNote, string> = {
+  underpaid: "Underpaid",
+  overpaid: "Overpaid",
+  duplicate: "Paid twice",
+  late: "Paid late",
+};
+
 export function toPaymentView(row: PaymentRow): PaymentView {
   // Only a well-formed hash becomes a link.
   const hash = row.tx_hash && TX_HASH.test(row.tx_hash) ? row.tx_hash : null;
   return {
     id: row.id,
-    no: formatPaymentNo(row.number),
+    no: row.reference ?? formatPaymentNo(row.number),
+    reference: row.reference ?? null,
+    note: row.charge_note ? CHARGE_NOTE_LABEL[row.charge_note] : null,
     amount: formatNairaKobo(row.amount_kobo),
     amountKobo: row.amount_kobo,
     status: row.status,

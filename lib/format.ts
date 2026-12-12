@@ -33,6 +33,14 @@ export function formatNairaUnits(units: bigint, decimals: number): string {
   return `${negative ? "−" : ""}₦${GROUPED.format(whole)}.${kobo.toString().padStart(2, "0")}`;
 }
 
+/** Base units → "500.000137": the exact token amount, every decimal kept, no ₦ or grouping. */
+export function exactTokenAmount(units: bigint, decimals: number): string {
+  const scale = TEN ** BigInt(decimals);
+  const whole = units / scale;
+  const rest = (units % scale).toString().padStart(decimals, "0");
+  return decimals > 0 ? `${whole}.${rest}` : whole.toString();
+}
+
 /** Integer kobo → "₦500.00". */
 export function formatNairaKobo(kobo: number): string {
   return formatNairaUnits(BigInt(Math.trunc(kobo)), 2);

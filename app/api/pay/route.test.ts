@@ -1,4 +1,4 @@
-import { keccak256, TransactionReceiptNotFoundError, WaitForTransactionReceiptTimeoutError } from "viem";
+import { getAddress, keccak256, TransactionReceiptNotFoundError, WaitForTransactionReceiptTimeoutError } from "viem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PayEvent } from "@/lib/pay-errors";
@@ -21,6 +21,18 @@ const getChain = vi.fn();
 vi.mock("@/lib/chain", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/chain")>();
   return { ...real, getChain: () => getChain() };
+});
+
+// Counter charges: the real checks, with the lookups and the linking replaced.
+const findCharge = vi.fn();
+const linkTransfer = vi.fn(async (_c: unknown, input: { payment: unknown }) => input.payment);
+vi.mock("@/lib/charges", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/charges")>();
+  return {
+    ...real,
+    findCharge: (...a: unknown[]) => findCharge(...a),
+    linkTransfer: (...a: unknown[]) => linkTransfer(...(a as [unknown, { payment: unknown }])),
+  };
 });
 
 const { POST } = await import("./route");
@@ -227,6 +239,78 @@ afterEach(() => {
   getAdminClient.mockReset();
   getChain.mockReset();
   checkRateLimit.mockReset();
+  findCharge.mockReset();
+  linkTransfer.mockClear();
+});
+
+describe("POST /api/pay: a counter charge", () => {
+  const CHARGE_ID = "6b1d2f0e-6a43-4c1b-9b8e-2f0d8c7a5e11";
+  const charge = (over: Record<string, unknown> = {}) => ({
+    id: CHARGE_ID,
+    merchant_id: MERCHANT_ID,
+    reference: "X7K2",
+    amount_kobo: 10_000,
+    amount_units: 100_000_137,
+    status: "open",
+    created_at: new Date(Date.now() - 60_000).toISOString(),
+    expires_at: new Date(Date.now() + 14 * 60_000).toISOString(),
+    paid_at: null,
+    ...over,
+  });
+
+  it("sends the charge's exact units and ties the payment to it", async () => {
+    findCharge.mockResolvedValue(charge());
+    const res = await pay({ chargeId: CHARGE_ID });
+    expect(res.status).toBe(200);
+    expect(chain.publicClient.estimateContractGas).toHaveBeenCalledWith(
+      expect.objectContaining({ args: [getAddress(WALLET), B(100_000_137)] }),
+    );
+    expect(linkTransfer).toHaveBeenCalledWith(
+      db.client,
+      expect.objectContaining({ chargeId: CHARGE_ID, units: B(100_000_137), merchantId: MERCHANT_ID }),
+    );
+  });
+
+  it("doesn't look for a charge without one", async () => {
+    expect((await pay()).status).toBe(200);
+    expect(findCharge).not.toHaveBeenCalled();
+    expect(linkTransfer).not.toHaveBeenCalled();
+  });
+
+  it("is 404 UNKNOWN_CHARGE for a missing charge or another shop's", async () => {
+    findCharge.mockResolvedValue(null);
+    await expect((await pay({ chargeId: CHARGE_ID })).json()).resolves.toMatchObject({ code: "UNKNOWN_CHARGE" });
+    findCharge.mockResolvedValue(charge({ merchant_id: "f9e2391a-981b-4aa9-9982-dd4200aa9887" }));
+    const res = await pay({ chargeId: CHARGE_ID });
+    expect(res.status).toBe(404);
+    expect(db.payments).toHaveLength(0);
+  });
+
+  it("is 400 when the amount isn't the charge's", async () => {
+    findCharge.mockResolvedValue(charge());
+    expect((await pay({ chargeId: CHARGE_ID, amount: "99" })).status).toBe(400);
+    expect(db.payments).toHaveLength(0);
+  });
+
+  it("sends nothing for a charge already paid (409) or expired (410)", async () => {
+    findCharge.mockResolvedValue(charge({ status: "paid" }));
+    const paid = await pay({ chargeId: CHARGE_ID });
+    expect(paid.status).toBe(409);
+    await expect(paid.json()).resolves.toMatchObject({ code: "CHARGE_PAID" });
+
+    findCharge.mockResolvedValue(charge({ expires_at: new Date(Date.now() - 1000).toISOString() }));
+    const expired = await pay({ chargeId: CHARGE_ID });
+    expect(expired.status).toBe(410);
+    await expect(expired.json()).resolves.toMatchObject({ code: "CHARGE_EXPIRED" });
+    expect(chain.walletClient.signTransaction).not.toHaveBeenCalled();
+    expect(db.payments).toHaveLength(0);
+  });
+
+  it("still answers 200 when tying it to the charge fails", async () => {
+    findCharge.mockResolvedValue(charge());
+    linkTransfer.mockRejectedValueOnce(new Error("PGRST000"));
+    expect((await pay({ chargeId: CHARGE_ID })).status).toBe(200);
+  });
 });
 
 describe("POST /api/pay: the happy path", () => {

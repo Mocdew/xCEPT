@@ -147,12 +147,13 @@ export function LiveCounter({
   const ref = useMemo(() => target("counter"), [target]);
   return (
     <CounterView
+      merchantId={merchantId}
       merchantName={merchantName}
       payUrl={payUrl}
       walletAddress={walletAddress}
       paymentsHref={paymentsHref}
       targetRef={ref}
-      paid={overlay ? { amount: overlay.view.amount, proof: counterProof(overlay), seq } : null}
+      paid={overlay ? { amount: overlay.view.amount, proof: counterProof(overlay), seq, reference: overlay.view.reference } : null}
     />
   );
 }

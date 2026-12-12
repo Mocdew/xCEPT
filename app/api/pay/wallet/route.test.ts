@@ -37,6 +37,11 @@ vi.mock("@/lib/payment-record", () => ({
   recordWalletPayment: (...a: unknown[]) => recordWalletPayment(...a),
 }));
 
+const linkTransfer = vi.fn(async (_c: unknown, input: { payment: unknown }) => input.payment);
+vi.mock("@/lib/charges", () => ({
+  linkTransfer: (...a: unknown[]) => linkTransfer(...(a as [unknown, { payment: unknown }])),
+}));
+
 const { POST } = await import("./route");
 
 const MERCHANT_ID = "1279a95a-e79b-4737-adc0-fa3828ce0b13";
@@ -90,6 +95,10 @@ describe("POST /api/pay/wallet", () => {
       blockNumber: "147805431",
       confirmedIn: "3.2s",
     });
+    expect(linkTransfer).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({ merchantId: MERCHANT_ID, chargeId: undefined, units: BigInt(500_000_000), at: BLOCK_TIME }),
+    );
     expect(checkWalletTransfer).toHaveBeenCalledWith({}, expect.objectContaining({ hash: HASH, token: TOKEN, to: SHOP }));
     expect(recordWalletPayment).toHaveBeenCalledWith(
       {},
@@ -97,11 +106,33 @@ describe("POST /api/pay/wallet", () => {
     );
   });
 
+  it("ties the payment to the counter charge it names, and answers with its reference", async () => {
+    const CHARGE = "6b1d2f0e-6a43-4c1b-9b8e-2f0d8c7a5e11";
+    linkTransfer.mockImplementationOnce(async (_c, input) => ({
+      ...(input.payment as object),
+      charge_id: CHARGE,
+      reference: "X7K2",
+      charge_note: "overpaid",
+    }));
+    const res = await post({ merchantId: MERCHANT_ID, hash: HASH, chargeId: CHARGE.toUpperCase() });
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ paymentId: "p-1", reference: "X7K2", chargeNote: "overpaid" });
+    expect(linkTransfer).toHaveBeenCalledWith({}, expect.objectContaining({ chargeId: CHARGE }));
+  });
+
+  it("still answers with the receipt when tying it to a charge fails", async () => {
+    linkTransfer.mockRejectedValueOnce(new Error("PGRST000"));
+    const res = await post({ merchantId: MERCHANT_ID, hash: HASH });
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ paymentId: "p-1" });
+  });
+
   it.each([
     [{}],
     [{ merchantId: MERCHANT_ID }],
     [{ merchantId: MERCHANT_ID, hash: "0x123" }],
     [{ merchantId: "nope", hash: HASH }],
+    [{ merchantId: MERCHANT_ID, hash: HASH, chargeId: "X7K2" }],
   ])("is 400 for a body it can't read %#", async (body) => {
     const res = await post(body);
     expect(res.status).toBe(400);

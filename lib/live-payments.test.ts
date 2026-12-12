@@ -18,6 +18,8 @@ function row(number: number, status: PaymentRow["status"], extra: Partial<Paymen
     block_number: confirmed ? 147_805_420 : null,
     created_at: "2026-12-11T13:41:00.000Z",
     confirmed_at: confirmed ? "2026-12-11T13:41:00.400Z" : null,
+    reference: null,
+    charge_note: null,
     ...extra,
   };
 }

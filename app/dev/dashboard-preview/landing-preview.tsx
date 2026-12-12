@@ -97,6 +97,8 @@ function Stage({ sample, tab }: { sample: Sample; tab: Tab }) {
       block_number: block,
       created_at: new Date(now - 450).toISOString(),
       confirmed_at: new Date(now).toISOString(),
+      reference: null,
+      charge_note: null,
     };
     inject(row);
     later(() => setReading((r) => ({ kobo: r.kobo + naira * 100, block: Math.max(r.block, block) })), READ_LAG_MS);

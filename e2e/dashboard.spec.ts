@@ -73,9 +73,10 @@ test.describe("reduced motion", () => {
   });
 });
 
-test("the counter switches to the shop's wallet address for any wallet app", async ({ page }) => {
+test("the counter's open code switches to the shop's wallet address for any wallet app", async ({ page }) => {
   await page.goto("/dev/dashboard-preview?state=counter");
-  await hydrated(page, ".counter__modes button");
+  await hydrated(page, ".counter__tabs button");
+  await page.getByRole("button", { name: "Customer decides" }).click();
   const pagePick = page.getByRole("button", { name: "Pay page" });
   const walletPick = page.getByRole("button", { name: "Any wallet app" });
   await expect(pagePick).toHaveAttribute("aria-pressed", "true");
@@ -102,7 +103,61 @@ test("the counter display shows the payment over the QR code, then goes back", a
   await expect(paid).toContainText("₦500.00 received");
   await expect(paid).toContainText(/confirmed in .* · 0x[0-9a-f]{4}…[0-9a-f]{4} · block /);
   await expect(paid).toHaveCount(0, { timeout: 9_000 });
-  await expect(page.getByText("Scan to pay with your phone camera")).toBeVisible();
+  await expect(page.getByText("Type the amount, then show the customer the code")).toBeVisible();
+});
+
+test("the counter takes an amount on its keypad and shows that charge's code", async ({ page }) => {
+  const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+  let sent: unknown = null;
+  await page.route("**/api/charges", async (route) => {
+    sent = route.request().postDataJSON();
+    await route.fulfill({
+      status: 201,
+      json: {
+        id: "6b1d2f0e-6a43-4c1b-9b8e-2f0d8c7a5e11",
+        reference: "X7K2",
+        amountKobo: 235_000,
+        units: "2350000137",
+        exactAmount: "2350.000137",
+        expiresAt,
+      },
+    });
+  });
+  await page.goto("/dev/dashboard-preview?state=counter");
+  await hydrated(page, ".counter__tabs button");
+  const show = page.getByRole("button", { name: "Show QR" });
+  await expect(show).toBeDisabled();
+
+  // The till's own keyboard works too: 2, 3, 5 typed, then 0 on the keypad.
+  await page.keyboard.type("235");
+  await page.getByRole("button", { name: "0", exact: true }).click();
+  await expect(page.locator(".counter__figure")).toHaveText("₦2,350");
+  await show.click();
+
+  expect(sent).toEqual({ merchantId: "1279a95a-e79b-4737-adc0-fa3828ce0b13", amount: "2350" });
+  await expect(page.locator(".counter__amount")).toHaveText("₦2,350.00");
+  await expect(page.locator(".counter__ref")).toHaveText("No. X7K2");
+  await expect(page.getByRole("img", { name: /QR code to pay ₦2,350.00/ })).toBeVisible();
+  await expect(page.getByText(/expires in 1[45]:\d\d/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Any wallet app" }).click();
+  await expect(page.locator(".counter__exact")).toHaveText("Send exactly 2,350.000137 test cNGN");
+
+  await page.getByRole("button", { name: "New amount" }).click();
+  await expect(page.locator(".counter__figure")).toHaveText("₦0");
+});
+
+test("the counter says when a code can't be made", async ({ page }) => {
+  await page.route("**/api/charges", (route) =>
+    route.fulfill({ status: 429, json: { code: "TOO_MANY_CHARGES", error: "Too many open codes." } }),
+  );
+  await page.goto("/dev/dashboard-preview?state=counter");
+  await hydrated(page, ".counter__tabs button");
+  await page.keyboard.type("500");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".counter__error")).toContainText("Twenty codes are waiting to be paid");
+  await expect(page.locator(".counter__error")).toHaveAttribute("role", "alert");
+  await expect(page.locator(".counter__figure")).toHaveText("₦500");
 });
 
 test("dashboard states render with the demo strip", async ({ page }) => {
@@ -113,8 +168,13 @@ test("dashboard states render with the demo strip", async ({ page }) => {
     ["empty", "No payments yet"],
     ["low", "Running low: enough for one more ₦500 payment."],
     ["errors", "Couldn't read your balance from BSC Testnet just now."],
-    ["counter", "Scan to pay with your phone camera"],
+    ["counter", "Type the amount, then show the customer the code"],
+    ["counter-open", "Scan to pay with your phone camera"],
     ["counter-wallet", "Scan with your wallet app to send test cNGN"],
+    ["counter-charge", "No. X7K2"],
+    ["counter-charge-wallet", "Send exactly 2,350.000137 test cNGN"],
+    ["counter-charge-expired", "This code expired"],
+    ["counter-error", "Twenty codes are waiting to be paid"],
     ["counter-locked", "No wallet connected yet"],
   ];
   for (const [state, text] of states) {

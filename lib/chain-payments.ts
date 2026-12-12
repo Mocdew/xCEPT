@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getLogChain } from "@/lib/chain";
+import { linkTransfer } from "@/lib/charges";
 import { ChainSync, type SyncResult } from "@/lib/chain-sync";
 import { findPayee } from "@/lib/payee";
 import { recordWalletPayment } from "@/lib/payment-record";
@@ -37,6 +38,17 @@ function getSync(): ChainSync {
         confirmedAt: transfer.blockTime,
         via: "chain",
       });
+      // A transfer from any wallet app pays the shop's open counter charge for
+      // exactly that amount. Also for one already saved but not linked (a link
+      // that failed before is caught up on the next search).
+      if (!result.payment.charge_id) {
+        await linkTransfer(getAdminClient(), {
+          payment: result.payment,
+          merchantId,
+          units: transfer.value,
+          at: transfer.blockTime,
+        });
+      }
       return result.kind === "created";
     },
   });

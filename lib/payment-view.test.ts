@@ -14,6 +14,8 @@ function row(over: Partial<PaymentRow> = {}): PaymentRow {
     block_number: 147_805_402,
     created_at: "2026-12-11T13:41:00.000Z",
     confirmed_at: "2026-12-11T13:41:00.400Z",
+    reference: null,
+    charge_note: null,
     ...over,
   };
 }
@@ -32,7 +34,16 @@ describe("toPaymentView", () => {
       hashShort: "0x8f2c…9b1e",
       block: "147,805,402",
       explorerUrl: `https://testnet.bscscan.com/tx/${HASH}`,
+      reference: null,
+      note: null,
     });
+  });
+
+  it("numbers a counter payment by its reference and labels how it met the charge", () => {
+    const v = toPaymentView(row({ reference: "X7K2", charge_note: "duplicate" }));
+    expect(v.no).toBe("X7K2");
+    expect(v.reference).toBe("X7K2");
+    expect(v.note).toBe("Paid twice");
   });
 
   it("gives a pending payment no confirm time and no link without a hash", () => {

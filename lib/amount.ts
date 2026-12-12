@@ -77,13 +77,22 @@ export const idempotencyKeySchema = z
     error: "idempotencyKey must be 8 to 200 letters, digits, - or _",
   });
 
+/** A counter charge's id (a Postgres uuid), from the `?c=` of a counter QR code. */
+export const chargeIdSchema = z
+  .string({ error: "chargeId must be a string" })
+  .trim()
+  .toLowerCase()
+  .pipe(z.uuid({ error: "chargeId must be a charge id (a UUID)" }));
+
 /**
  * Request body for `POST /api/pay` (the naira route): `{ merchantId, amount,
- * idempotencyKey }`. The cap is not part of it; see `isOverCap`.
+ * idempotencyKey, chargeId? }`. `chargeId` when paying a counter charge (the
+ * amount must be the charge's). The cap is not part of it; see `isOverCap`.
  */
 export const payRequestSchema = z.object({
   merchantId: merchantIdSchema,
   amount: nairaSchema,
   idempotencyKey: idempotencyKeySchema,
+  chargeId: chargeIdSchema.optional(),
 });
 export type PayRequest = z.infer<typeof payRequestSchema>;

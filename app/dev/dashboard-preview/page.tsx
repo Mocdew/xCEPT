@@ -12,6 +12,7 @@ import { deriveWalletView, type ConnectSteps } from "@/lib/wallet-view";
 import { BalanceView, MismatchNotice, SavedWalletNote } from "../../dashboard/_ui/balance";
 import { BudgetUnavailable, BudgetView } from "../../dashboard/_ui/budget";
 import { CounterView } from "../../dashboard/_ui/counter";
+import type { CounterPreview } from "../../dashboard/_ui/counter-code";
 import { LedgerError } from "../../dashboard/_ui/ledger-error";
 import { LedgerView, PairView } from "../../dashboard/_ui/payments";
 import { QrCardView } from "../../dashboard/_ui/qr";
@@ -41,7 +42,16 @@ const STATES = [
   "statuses",
   "errors",
   "loading",
+  // Phase 9: the counter checkout. "counter" is the keypad; "counter-open" the
+  // customer-decides QR; "counter-charge*" a charge's code, its wallet-app
+  // version, and one that expired.
   "counter",
+  "counter-typed",
+  "counter-error",
+  "counter-charge",
+  "counter-charge-wallet",
+  "counter-charge-expired",
+  "counter-open",
   "counter-wallet",
   "counter-locked",
   // The real wagmi wiring (Providers + Live* components) with sample props.
@@ -103,14 +113,15 @@ function hash(seed: number) {
 }
 
 function samplePayments(kind: "concept" | "statuses", now: number): PaymentRow[] {
-  const rows: [number, number, number, number][] = [
-    [458, 500, 3, 0.4],
-    [457, 350, 7, 0.5],
-    [456, 200, 24, 0.4],
-    [455, 450, 46, 0.6],
-    [454, 150, 92, 0.5],
+  // [number, naira, minutes ago, seconds to confirm, counter reference]
+  const rows: [number, number, number, number, string | null][] = [
+    [458, 500, 3, 0.4, "X7K2"],
+    [457, 350, 7, 0.5, null],
+    [456, 200, 24, 0.4, "H3PD"],
+    [455, 450, 46, 0.6, null],
+    [454, 150, 92, 0.5, null],
   ];
-  const confirmed: PaymentRow[] = rows.map(([no, naira, mins, secs]) => {
+  const confirmed: PaymentRow[] = rows.map(([no, naira, mins, secs, reference]) => {
     const created = now - mins * 60_000;
     return {
       id: `p-${no}`,
@@ -121,9 +132,13 @@ function samplePayments(kind: "concept" | "statuses", now: number): PaymentRow[]
       block_number: 147_805_416 - Math.round((mins * 60_000) / 450),
       created_at: new Date(created).toISOString(),
       confirmed_at: new Date(created + secs * 1000).toISOString(),
+      reference,
+      charge_note: null,
     };
   });
   if (kind === "concept") return confirmed;
+  // A counter code paid twice: the second payment says so in the ledger.
+  confirmed[2] = { ...confirmed[2], charge_note: "duplicate" };
   return [
     {
       id: "p-460",
@@ -134,6 +149,8 @@ function samplePayments(kind: "concept" | "statuses", now: number): PaymentRow[]
       block_number: null,
       created_at: new Date(now - 20_000).toISOString(),
       confirmed_at: null,
+      reference: null,
+      charge_note: null,
     },
     {
       id: "p-459",
@@ -144,6 +161,8 @@ function samplePayments(kind: "concept" | "statuses", now: number): PaymentRow[]
       block_number: null,
       created_at: new Date(now - 90_000).toISOString(),
       confirmed_at: null,
+      reference: null,
+      charge_note: null,
     },
     ...confirmed,
   ];
@@ -197,8 +216,28 @@ function Preview({ state, now, beat, capture }: { state: State; now: number; bea
   const walletSaved = !["connect", "connecting", "wrong-network"].includes(state);
   const saved = walletSaved ? MERCHANT.wallet : null;
 
-  if (state === "counter" || state === "counter-wallet" || state === "counter-locked") {
+  if (state.startsWith("counter")) {
     const locked = state === "counter-locked";
+    const charge = state.startsWith("counter-charge")
+      ? {
+          id: "6b1d2f0e-6a43-4c1b-9b8e-2f0d8c7a5e11",
+          reference: "X7K2",
+          amountKobo: 235_000,
+          units: "2350000137",
+          exactAmount: "2350.000137",
+          expiresAt: new Date(requestTime() + (state === "counter-charge-expired" ? -60_000 : 14 * 60_000 + 32_000)).toISOString(),
+        }
+      : undefined;
+    const preview: CounterPreview = {
+      tab: state === "counter-open" || state === "counter-wallet" ? "open" : "amount",
+      amount: state === "counter-typed" || state === "counter-error" ? "2350" : "",
+      charge,
+      mode: state === "counter-wallet" || state === "counter-charge-wallet" ? "wallet" : "page",
+      error:
+        state === "counter-error"
+          ? "Twenty codes are waiting to be paid. Wait for some to be paid or run out (15 minutes), then try again."
+          : undefined,
+    };
     return (
       <div className="app">
         <Topbar
@@ -207,11 +246,13 @@ function Preview({ state, now, beat, capture }: { state: State; now: number; bea
           chip={!locked && <WalletChip state="ready" address={MERCHANT.wallet} network="BSC Testnet" />}
         />
         <CounterView
+          merchantId={MERCHANT.id}
           merchantName={MERCHANT.name}
           payUrl={PAY_URL}
           walletAddress={locked ? null : MERCHANT.wallet}
           paymentsHref={HREFS.payments}
-          initialCodeMode={state === "counter-wallet" ? "wallet" : "page"}
+          // Plain "counter" is the real checkout: Show QR really POSTs /api/charges.
+          preview={state === "counter" ? undefined : preview}
         />
       </div>
     );

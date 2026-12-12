@@ -944,6 +944,25 @@ strong {
 .tx-finding {
   color: var(--faint);
 }
+.status__note {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: var(--t-12, 0.75rem);
+  font-weight: 600;
+}
+.receipt__note {
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  font-size: var(--t-14);
+  line-height: 1.45;
+  text-align: left;
+}
 .status--finding {
   color: var(--mute);
 }
@@ -1149,10 +1168,79 @@ strong {
   background: #fff;
   box-shadow: var(--sh-2);
 }
-.counter__modes {
+.counter__idle[hidden] {
+  display: none;
+}
+.counter__modes,
+.counter__tabs {
   display: flex;
   gap: 8px;
   margin-top: 12px;
+}
+.counter__tabs {
+  margin: 4px 0 8px;
+}
+.counter__figure {
+  margin-top: 8px;
+  font-size: 3.5rem;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.counter__figure[data-empty="true"] {
+  color: var(--faint, var(--mute));
+}
+.counter__keypad {
+  width: min(320px, 80vw);
+  margin: 8px 0 4px;
+}
+.counter__show {
+  min-width: min(320px, 80vw);
+}
+.counter__amount {
+  font-size: 3.5rem;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.counter__ref {
+  font-size: var(--t-18);
+  font-weight: 600;
+  color: var(--mute);
+}
+.counter__ref .mono {
+  color: var(--ink);
+  letter-spacing: 0.08em;
+}
+.counter__exact {
+  font-size: var(--t-16);
+}
+.counter__exact strong {
+  font-weight: 600;
+}
+.counter__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.counter__expired {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 42ch;
+  margin: 20px 0 8px;
+}
+.counter__expired p:not(.counter__locktitle) {
+  color: var(--mute);
+}
+.counter__error {
+  max-width: 42ch;
+  font-size: var(--t-14);
+  color: var(--danger, #b42318);
 }
 .counter__address {
   max-width: 31ch;
@@ -1702,6 +1790,10 @@ strong {
   padding: 16px 0 4px;
   text-align: center;
 }
+/* A counter charge: no keypad, so the locked amount sits in the middle. */
+.pay--charge .amount {
+  margin-bottom: auto;
+}
 .amount__figure {
   font-size: var(--t-amount);
   font-weight: 600;
@@ -1712,6 +1804,16 @@ strong {
 }
 .amount__figure[data-empty="true"] {
   color: var(--faint);
+}
+.amount__ref {
+  margin-top: 6px;
+  font-size: var(--t-14);
+  font-weight: 600;
+  color: var(--mute);
+}
+.amount__ref .mono {
+  color: var(--ink);
+  letter-spacing: 0.08em;
 }
 .amount__help {
   margin-top: 6px;
