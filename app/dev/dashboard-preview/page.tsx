@@ -42,6 +42,7 @@ const STATES = [
   "errors",
   "loading",
   "counter",
+  "counter-wallet",
   "counter-locked",
   // The real wagmi wiring (Providers + Live* components) with sample props.
   // /api/balance answers 401 here (no session), so "live-saved" shows the read error.
@@ -196,7 +197,7 @@ function Preview({ state, now, beat, capture }: { state: State; now: number; bea
   const walletSaved = !["connect", "connecting", "wrong-network"].includes(state);
   const saved = walletSaved ? MERCHANT.wallet : null;
 
-  if (state === "counter" || state === "counter-locked") {
+  if (state === "counter" || state === "counter-wallet" || state === "counter-locked") {
     const locked = state === "counter-locked";
     return (
       <div className="app">
@@ -210,6 +211,7 @@ function Preview({ state, now, beat, capture }: { state: State; now: number; bea
           payUrl={PAY_URL}
           walletAddress={locked ? null : MERCHANT.wallet}
           paymentsHref={HREFS.payments}
+          initialCodeMode={state === "counter-wallet" ? "wallet" : "page"}
         />
       </div>
     );

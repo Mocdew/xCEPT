@@ -1,3 +1,4 @@
+import { parseSiweMessage } from "viem/siwe";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -43,13 +44,40 @@ describe("shopFieldsSchema", () => {
 });
 
 describe("signInMessage", () => {
-  it("names the wallet, the shop and when it was issued", () => {
-    const m = signInMessage({ address: WALLET, name: "Mama T's", area: null, issuedAt: "2026-12-11T10:00:00.000Z" });
-    expect(m).toContain(`Wallet: ${WALLET}`);
-    expect(m).toContain("Shop: Mama T's");
-    expect(m).toContain("Area: -");
-    expect(m).toContain("Issued: 2026-12-11T10:00:00.000Z");
-    expect(m).toMatch(/no real money/);
+  const base = {
+    address: WALLET,
+    name: "Mama T's",
+    area: null,
+    issuedAt: "2026-12-11T10:00:00.000Z",
+    domain: "xcept-eight.vercel.app",
+    uri: "https://xcept-eight.vercel.app",
+    nonce: "abcdef123456",
+  };
+
+  it("is a SIWE message for the site, wallet, chain and shop", () => {
+    const m = signInMessage(base);
+    const parsed = parseSiweMessage(m);
+    expect(parsed).toMatchObject({
+      domain: "xcept-eight.vercel.app",
+      address: WALLET,
+      uri: "https://xcept-eight.vercel.app",
+      version: "1",
+      chainId: 97,
+      nonce: "abcdef123456",
+    });
+    expect(parsed.issuedAt?.toISOString()).toBe("2026-12-11T10:00:00.000Z");
+    expect(parsed.expirationTime?.toISOString()).toBe("2026-12-11T10:10:00.000Z");
+    expect(parsed.statement).toContain(`"Mama T's"`);
+    expect(parsed.statement).toMatch(/no real money/);
+    expect(m.startsWith("xcept-eight.vercel.app wants you to sign in with your Ethereum account:")).toBe(true);
+  });
+
+  it("names the area when there is one", () => {
+    expect(parseSiweMessage(signInMessage({ ...base, area: "Yaba, Lagos" })).statement).toContain(`"Mama T's" in Yaba, Lagos`);
+  });
+
+  it("gives the same text for any letter case of the address", () => {
+    expect(signInMessage({ ...base, address: WALLET.toLowerCase() })).toBe(signInMessage(base));
   });
 });
 

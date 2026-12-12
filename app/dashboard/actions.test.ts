@@ -10,6 +10,7 @@ vi.mock("@/lib/merchant", () => ({
   openShopForWallet: (...args: unknown[]) => openShopForWallet(...args),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ getAdminClient: () => ({}) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "xcept.test" }) }));
 
 const { openShop } = await import("./actions");
 
@@ -23,6 +24,9 @@ async function signed(overrides: Record<string, unknown> = {}, signer = merchant
     name: "Mama T's Kitchen",
     area: "Yaba, Lagos",
     issuedAt: new Date().toISOString(),
+    domain: "xcept.test",
+    uri: "https://xcept.test",
+    nonce: "abcdef123456",
     ...overrides,
   };
   const signature = await signer.signMessage({
@@ -31,6 +35,9 @@ async function signed(overrides: Record<string, unknown> = {}, signer = merchant
       name: fields.name as string,
       area: (fields.area as string) || null,
       issuedAt: fields.issuedAt as string,
+      domain: fields.domain as string,
+      uri: fields.uri as string,
+      nonce: fields.nonce as string,
     }),
   });
   return { ...fields, signature };
@@ -66,6 +73,19 @@ describe("openShop", () => {
 
   it("refuses a signed message whose shop name was changed afterwards", async () => {
     const input = { ...(await signed()), name: "Someone else's shop" };
+    await expect(openShop(input)).resolves.toEqual({ ok: false, error: "signature" });
+  });
+
+  it("refuses a sign-in signed for another site", async () => {
+    const input = await signed({ domain: "evil.example", uri: "https://evil.example" });
+    await expect(openShop(input)).resolves.toEqual({ ok: false, error: "invalid" });
+    const sameDomainOtherUri = await signed({ uri: "https://evil.example" });
+    await expect(openShop(sameDomainOtherUri)).resolves.toEqual({ ok: false, error: "invalid" });
+    expect(openShopForWallet).not.toHaveBeenCalled();
+  });
+
+  it("refuses a signed message whose nonce was changed afterwards", async () => {
+    const input = { ...(await signed()), nonce: "zzzzzzzzzzzz" };
     await expect(openShop(input)).resolves.toEqual({ ok: false, error: "signature" });
   });
 

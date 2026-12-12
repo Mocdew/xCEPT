@@ -1,10 +1,13 @@
 import { keccak256, stringToHex } from "viem";
+import { createSiweMessage } from "viem/siwe";
 import { z } from "zod";
+
+import { BSC_TESTNET_ID } from "./wallet";
 
 /**
  * Sign in with a wallet. There are no passwords: the merchant connects
- * MetaMask, types their shop's name, and signs one message (free, no gas) to
- * prove the address is theirs. The dashboard keeps the shop in memory only, so
+ * MetaMask, types their shop's name, and signs one Sign-In with Ethereum
+ * message (free, no gas) to prove the address is theirs. The dashboard keeps the shop in memory only, so
  * leaving or reloading the page signs them out.
  *
  * Used on both sides: the browser builds the message, the server rebuilds it
@@ -30,28 +33,46 @@ export const shopFieldsSchema = z.object({
 
 export type ShopFields = z.output<typeof shopFieldsSchema>;
 
-/** The text MetaMask shows the merchant. Every field the server trusts is in it. */
+/**
+ * The sign-in message: Sign-In with Ethereum (EIP-4361), so MetaMask shows its
+ * own "Sign-in request" screen and checks the site asking matches `domain`.
+ * Every field the server trusts is in it; the shop's name and area sit in the
+ * statement, which SIWE allows on one line only (the schema above removes any
+ * line breaks).
+ */
 export function signInMessage({
   address,
   name,
   area,
   issuedAt,
+  domain,
+  uri,
+  nonce,
 }: {
   address: string;
   name: string;
   area: string | null;
   issuedAt: string;
+  /** The site's host, e.g. xcept-eight.vercel.app or localhost:3000. */
+  domain: string;
+  /** The site's origin, e.g. https://xcept-eight.vercel.app. */
+  uri: string;
+  /** At least 8 letters or digits, fresh for each sign-in. */
+  nonce: string;
 }): string {
-  return [
-    "Sign in to xCEPT (demo: test tokens, no real money).",
-    "",
-    "This proves the wallet is yours. It costs nothing and sends nothing.",
-    "",
-    `Wallet: ${address}`,
-    `Shop: ${name}`,
-    `Area: ${area ?? "-"}`,
-    `Issued: ${issuedAt}`,
-  ].join("\n");
+  const issued = new Date(issuedAt);
+  const shop = area ? `"${name}" in ${area}` : `"${name}"`;
+  return createSiweMessage({
+    address: address as `0x${string}`,
+    chainId: BSC_TESTNET_ID,
+    domain,
+    uri,
+    nonce,
+    version: "1",
+    statement: `Sign in to xCEPT as the shop ${shop}. Demo with test tokens, no real money. Free: this sends nothing.`,
+    issuedAt: issued,
+    expirationTime: new Date(issued.getTime() + SIGN_IN_TTL_MS),
+  });
 }
 
 /** Is `issuedAt` an ISO time within the sign-in window of `now`? */

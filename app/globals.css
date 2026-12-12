@@ -1149,6 +1149,19 @@ strong {
   background: #fff;
   box-shadow: var(--sh-2);
 }
+.counter__modes {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.counter__address {
+  max-width: 31ch;
+  font-family: var(--mono);
+  font-size: var(--t-16);
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
 .counter__badge {
   display: grid;
   place-items: center;

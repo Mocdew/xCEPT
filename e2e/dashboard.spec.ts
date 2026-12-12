@@ -73,6 +73,26 @@ test.describe("reduced motion", () => {
   });
 });
 
+test("the counter switches to the shop's wallet address for any wallet app", async ({ page }) => {
+  await page.goto("/dev/dashboard-preview?state=counter");
+  await hydrated(page, ".counter__modes button");
+  const pagePick = page.getByRole("button", { name: "Pay page" });
+  const walletPick = page.getByRole("button", { name: "Any wallet app" });
+  await expect(pagePick).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("img", { name: /pay page/ })).toBeVisible();
+
+  await walletPick.click();
+  await expect(walletPick).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Scan with your wallet app to send test cNGN")).toBeVisible();
+  await expect(page.getByRole("img", { name: /wallet address/ })).toBeVisible();
+  // The full address, in groups of four, to check by eye.
+  await expect(page.locator(".counter__address")).toHaveText(/^0x[0-9a-fA-F]{4}( [0-9a-fA-F]{4}){9}$/);
+  await expect(page.getByText(/Test cNGN on BNB Smart Chain Testnet only/)).toBeAttached();
+
+  await pagePick.click();
+  await expect(page.getByText("Scan to pay with your phone camera")).toBeVisible();
+});
+
 test("the counter display shows the payment over the QR code, then goes back", async ({ page }) => {
   await page.goto("/dev/dashboard-preview?state=counter-landing");
   await hydrated(page, "[data-testid=simulate]");
@@ -94,6 +114,7 @@ test("dashboard states render with the demo strip", async ({ page }) => {
     ["low", "Running low: enough for one more ₦500 payment."],
     ["errors", "Couldn't read your balance from BSC Testnet just now."],
     ["counter", "Scan to pay with your phone camera"],
+    ["counter-wallet", "Scan with your wallet app to send test cNGN"],
     ["counter-locked", "No wallet connected yet"],
   ];
   for (const [state, text] of states) {

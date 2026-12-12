@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { generateSiweNonce } from "viem/siwe";
 import { useConnection, useDisconnect, useSignMessage } from "wagmi";
 
 import { shortHex } from "@/lib/format";
@@ -174,11 +175,12 @@ function SetupForm({ address }: { address: `0x${string}` }) {
 
     const fields = parsed.data;
     const issuedAt = new Date().toISOString();
+    const site = { domain: window.location.host, uri: window.location.origin, nonce: generateSiweNonce() };
     let signature: `0x${string}`;
     try {
       signature = await signMessageAsync({
         account: address,
-        message: signInMessage({ address, name: fields.name, area: fields.area, issuedAt }),
+        message: signInMessage({ address, name: fields.name, area: fields.area, issuedAt, ...site }),
       });
     } catch (err) {
       setMessage(connectErrorMessage(err));
@@ -187,7 +189,7 @@ function SetupForm({ address }: { address: `0x${string}` }) {
     }
 
     try {
-      const result = await openShop({ address, name: fields.name, area: fields.area ?? "", issuedAt, signature });
+      const result = await openShop({ address, name: fields.name, area: fields.area ?? "", issuedAt, ...site, signature });
       if (!result.ok) {
         setMessage(openShopErrorMessage(result.error));
         setBusy(false);

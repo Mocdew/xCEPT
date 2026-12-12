@@ -1,17 +1,16 @@
 import Link from "next/link";
 import type { Ref } from "react";
 
-import { shortHex } from "@/lib/format";
-
 import { CheckIcon, WalletIcon } from "../../ui/icons";
-import { QrCode } from "./qr";
+import { CounterCode, type CounterCodeMode } from "./counter-code";
 
 /** What the counter display shows for 6s after a payment lands there. */
 export type CounterPaid = { amount: string; proof: string; seq: number };
 
 /**
  * The counter display: the shop's name and a large QR code to turn toward the
- * customer or put on a till screen. Locked until a wallet is saved. When a
+ * customer or put on a till screen: the pay page's, or (switched) the shop's
+ * wallet address for any wallet app. Locked until a wallet is saved. When a
  * payment lands, "₦500.00 received" and its proof take the code's place.
  */
 export function CounterView({
@@ -21,6 +20,7 @@ export function CounterView({
   paymentsHref = "/dashboard",
   paid = null,
   targetRef,
+  initialCodeMode,
 }: {
   merchantName: string;
   payUrl: string | null;
@@ -29,6 +29,8 @@ export function CounterView({
   paid?: CounterPaid | null;
   /** Where the live feed checks the merchant is looking. */
   targetRef?: Ref<HTMLElement>;
+  /** Dev preview: start on the wallet-address code. */
+  initialCodeMode?: CounterCodeMode;
 }) {
   if (!walletAddress) {
     return (
@@ -77,14 +79,12 @@ export function CounterView({
 
   return (
     <main className="counter" ref={targetRef}>
-      <div className="counter__idle">
-        <h1 className="counter__name">{merchantName}</h1>
-        <p className="counter__ask">Scan to pay with your phone camera</p>
-        <div className="counter__code">
-          <QrCode value={payUrl} label={`QR code for ${merchantName}'s pay page`} />
-        </div>
-        <p className="proof">pays test cNGN to {shortHex(walletAddress)} · BNB Smart Chain Testnet</p>
-      </div>
+      <CounterCode
+        merchantName={merchantName}
+        payUrl={payUrl}
+        walletAddress={walletAddress}
+        initialMode={initialCodeMode}
+      />
     </main>
   );
 }
